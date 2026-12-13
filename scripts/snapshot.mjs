@@ -19,6 +19,8 @@ model.setData(bars, { timeframe: '5m' });
 model.setProfile(true);
 model.setHeat(events.map((e) => ({ time: e.time, price: e.price, value: e.size, side: e.side === 'long' ? 'down' : 'up' })), { label: 'Liquidations · mock', unit: ' BTC' });
 
+model.setIndicators([{ type: 'ema', period: 20 }, { type: 'rsi', period: 14 }]); // an overlay and a pane with its own scale
+
 // Markers on the lowest and the highest close of the last 120 bars: anchored to time, drawn by the same scene.
 const recent = bars.slice(-120);
 const lowest = recent.reduce((a, b) => (b.close < a.close ? b : a));

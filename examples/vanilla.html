@@ -47,7 +47,8 @@
       var bars = makeBars(500);
       chart.setData(bars);                                        // history
       chart.setSeriesType(TYPES[type]);
-      chart.setIndicators([{ type: 'ema', period: 20 }, { type: 'bollinger', period: 20 }]);   // overlays computed in the core
+      chart.setIndicators([{ type: 'ema', period: 20 }, { type: 'bollinger', period: 20 },    // overlays on the price…
+                           { type: 'rsi', period: 14 }]);                               // …and RSI in a pane of its own
       chart.setDrawTool(levelTool ? 'level' : null);              // one click on the chart places a price level;
                                                                   // press "Level tool" to switch it off and drag the level
       var low = bars[420], high = bars[470];                      // markers are anchored to a time, not to pixels
