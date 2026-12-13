@@ -855,7 +855,13 @@ const syncTimer = setInterval(() => {
   syncTick++;
   const store = chart.model.store;
   const edgeHole = store.size > 2 && findGaps(store, TIMEFRAMES[timeframe], store.size - 6, store.size - 1).length > 0;
-  if (edgeHole || syncTick % 6 === 0) void backfill(generation);
+  // A CLOSED candle that is still our own tick-built version should be replaced by the official one
+  // as soon as the vendor publishes it — do not let it sit for up to a minute.
+  let unconfirmedClosed = false;
+  for (let i = Math.max(0, store.size - 6); i < store.size - 1; i++) {
+    if (store.source(i) === 'live') unconfirmedClosed = true;
+  }
+  if (edgeHole || unconfirmedClosed || syncTick % 6 === 0) void backfill(generation);
 }, 10_000);
 // "Seconds since the last tick" — a stale feed must be visible, not silent.
 const ageTimer = setInterval(() => {
