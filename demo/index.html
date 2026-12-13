@@ -37,7 +37,21 @@
     .status[data-state="live"] .dot { background: #26a69a; }
     .status[data-state="connecting"] .dot, .status[data-state="reconnecting"] .dot { background: #d29922; }
     .status[data-state="closed"] .dot { background: #ef5350; }
-    #chart { flex: 1; min-height: 0; position: relative; }
+    #stage { flex: 1; min-height: 0; position: relative; }
+    #chart { position: absolute; inset: 0; }
+    #stage[data-picking="true"] #chart { cursor: cell; }
+    #stage[data-picking="true"]::after { content: "Click a bar to start the replay from it  ·  Esc to cancel"; position: absolute; top: 44px; left: 50%; transform: translateX(-50%); background: #d29922; color: #0e1116; font-weight: 600; padding: 6px 12px; border-radius: 8px; pointer-events: none; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
+
+    /* Replay transport: floats over the chart, bottom centre. */
+    .transport { position: absolute; left: 50%; bottom: 44px; transform: translateX(-50%); display: none; align-items: center; gap: 8px; padding: 6px; background: rgba(22,27,34,.92); backdrop-filter: blur(8px); border: 1px solid #2a313c; border-radius: 14px; box-shadow: 0 12px 32px rgba(0,0,0,.5); z-index: 5; white-space: nowrap; }
+    .transport[data-on="true"] { display: inline-flex; }
+    .transport .icon { width: 34px; height: 34px; padding: 0; display: inline-grid; place-items: center; border-radius: 9px; }
+    .transport .primary { background: #1f6feb; border-color: #1f6feb; color: #fff; }
+    .transport .primary:hover { background: #388bfd; border-color: #388bfd; }
+    .transport .clock { padding: 0 6px; color: #c9d1d9; font-variant-numeric: tabular-nums; min-width: 128px; text-align: center; }
+    .transport .ghost { background: transparent; }
+    button.toggle[aria-pressed="true"] { background: #d29922; border-color: #d29922; color: #0e1116; font-weight: 600; }
+    @media (max-width: 560px) { .transport { bottom: 40px; gap: 4px; } .transport .clock { display: none; } }
     #toasts { position: fixed; right: 14px; bottom: 14px; display: flex; flex-direction: column; gap: 8px; z-index: 10; }
     .toast { background: #21262d; border: 1px solid #30363d; border-left: 3px solid #d29922; padding: 9px 12px; border-radius: 6px; max-width: 340px; box-shadow: 0 6px 20px rgba(0,0,0,.4); animation: in .18s ease-out; }
     .toast.error { border-left-color: #ef5350; }
@@ -55,10 +69,22 @@
     </div>
     <span class="segmented" id="timeframes" role="group" aria-label="Timeframe"></span>
     <span class="spacer"></span>
+    <button id="replay" class="toggle" aria-pressed="false" title="Replay history bar by bar, without seeing the future">Replay</button>
     <button id="live" title="Jump to the newest bar">Live ⟶</button>
     <span class="status" id="status" data-state="connecting"><span class="dot"></span><span id="status-text">connecting</span></span>
   </div>
-  <div id="chart"></div>
+  <div id="stage">
+    <div id="chart"></div>
+    <div class="transport" id="transport" data-on="false" role="toolbar" aria-label="Replay controls">
+      <button class="icon primary" id="rp-play" title="Play / pause (Space)" aria-label="Play"></button>
+      <button class="icon" id="rp-step" title="Step forward (→)" aria-label="Step forward">
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true"><path d="M2 2l7 5-7 5V2z"/><rect x="10.2" y="2" width="1.8" height="10" rx=".6"/></svg>
+      </button>
+      <span class="segmented" id="rp-speed" role="group" aria-label="Replay speed"></span>
+      <span class="clock" id="rp-clock"></span>
+      <button class="ghost" id="rp-exit" title="Leave replay and return to live data">Exit to live</button>
+    </div>
+  </div>
   <div id="toasts" aria-live="polite"></div>
   <script type="module" src="dist/main.js"></script>
 </body>

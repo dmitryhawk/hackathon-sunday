@@ -1,11 +1,13 @@
 /** Public entry point of the library. Everything a consumer may import is re-exported from here. */
 export { createChart } from './host/chart.ts';
-export type { Chart, ChartOptions, ChartEvents } from './host/chart.ts';
+export type { Chart, ChartOptions, ChartEvents, ReplayControls, ReplayState } from './host/chart.ts';
 
 // Platform-independent core: usable without a browser (tests, server-side analysis, other renderers).
 export { ChartModel } from './core/chart-model.ts';
 export type { ChartModelOptions, CrosshairInfo, VisibleRangeInfo, Layout } from './core/chart-model.ts';
 export { BarStore, findGaps } from './core/bar-store.ts';
+export { Replay } from './core/replay.ts';
+export type { ReplayOptions } from './core/replay.ts';
 export type { Gap } from './core/bar-store.ts';
 export { DARK_THEME, LIGHT_THEME } from './core/theme.ts';
 export type { Theme } from './core/theme.ts';

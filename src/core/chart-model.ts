@@ -11,6 +11,8 @@
  * hovering never re-draws candles.
  */
 import { BarStore, findGaps } from './bar-store.ts';
+import { Replay } from './replay.ts';
+import type { ReplayOptions } from './replay.ts';
 import type { Gap } from './bar-store.ts';
 import {
   clamp,
@@ -114,6 +116,8 @@ export class ChartModel {
   private priceRange: PriceRange = { min: 0, max: 1 };
   private crosshair: { x: number; y: number } | null = null;
 
+  private replay: Replay | null = null;
+
   private readonly mainBuilder = new SceneBuilder();
   private readonly overlayBuilder = new SceneBuilder();
 
@@ -128,6 +132,15 @@ export class ChartModel {
     this.precision = options.pricePrecision;
     this.sessionGap = options.sessionGapSeconds ?? 0;
     this.vp = { spacing: this.initialSpacing, right: 0 };
+  }
+
+  /**
+   * The series being displayed: the full store, or — during replay — the replay's own store that
+   * only contains what "has happened so far". Everything visual reads from here; live updates
+   * always go to `store`, so nothing is lost while the user is replaying history.
+   */
+  get data(): BarStore {
+    return this.replay ? this.replay.out : this.store;
   }
 
   // ------------------------------------------------------------- geometry
@@ -167,18 +180,19 @@ export class ChartModel {
    * centre of the screen stays in the centre, so the user does not lose their place.
    */
   setData(bars: readonly Bar[], options: { timeframe?: Timeframe; keepPosition?: boolean } = {}): void {
-    const hadData = this.store.size > 0;
+    this.replay = null;
+    const hadData = this.data.size > 0;
     const keep = hadData && (options.keepPosition ?? options.timeframe !== undefined);
     const { plotWidth } = this.layout();
     const wasLive = this.isAtLiveEdge();
     const centreTime = keep ? this.timeAtX(plotWidth / 2) : undefined;
 
     if (options.timeframe) this.timeframe = options.timeframe;
-    this.store.setAll(bars, 'history');
+    this.data.setAll(bars, 'history');
     this.axisWidth = MIN_AXIS_WIDTH;
 
-    if (keep && !wasLive && centreTime !== undefined && this.store.size > 0) {
-      const index = this.store.lowerBound(centreTime);
+    if (keep && !wasLive && centreTime !== undefined && this.data.size > 0) {
+      const index = this.data.lowerBound(centreTime);
       this.setViewport({ spacing: this.vp.spacing, right: index + plotWidth / 2 / this.vp.spacing });
     } else {
       this.setViewport({ spacing: hadData ? this.vp.spacing : this.initialSpacing, right: this.liveRight() });
@@ -214,6 +228,7 @@ export class ChartModel {
   }
 
   clear(): void {
+    this.replay = null;
     this.store.clear();
     this.invalidate();
   }
@@ -224,8 +239,12 @@ export class ChartModel {
    * - scrolled back into history, the bar under the right edge stays where it is even if bars
    *   were inserted before it (older history, out-of-order data) — no layout jump.
    */
-  private mutate(change: () => void): void {
-    const store = this.store;
+  private mutate(change: () => void, target: BarStore = this.store): void {
+    if (target !== this.data) {
+      change(); // the main store keeps collecting live data behind a replay; the picture must not move
+      return;
+    }
+    const store = target;
     const sizeBefore = store.size;
     const versionBefore = store.version;
     const atLive = this.isAtLiveEdge();
@@ -244,6 +263,50 @@ export class ChartModel {
       this.setViewport({ spacing: this.vp.spacing, right: store.lowerBound(anchorTime) + anchorOffset });
     }
     this.invalidate();
+  }
+
+  // --------------------------------------------------------------- replay
+
+  /**
+   * Enter replay: hide everything from `cutoff` on and reveal it step by step.
+   * `fineBars` (e.g. 1-minute bars) make the candle in progress form the way it did live.
+   */
+  startReplay(cutoff: UTCSeconds, options: ReplayOptions = {}): void {
+    if (!this.store.size) return;
+    const first = this.store.time(Math.min(1, this.store.size - 1));
+    this.replay = new Replay(this.store, Math.max(cutoff, first), this.barSeconds, options);
+    const { plotWidth } = this.layout();
+    const room = Math.max(this.rightMargin, (plotWidth / this.vp.spacing) * 0.3);
+    this.setViewport({ spacing: this.vp.spacing, right: this.data.size - 1 + room });
+    this.invalidate();
+  }
+
+  /** Reveal `count` more units. Returns false when the replay has caught up with the present. */
+  stepReplay(count = 1): boolean {
+    const replay = this.replay;
+    if (!replay) return false;
+    let moved = false;
+    this.mutate(() => {
+      for (let i = 0; i < count; i++) {
+        if (!replay.advance()) break;
+        moved = true;
+      }
+    }, replay.out);
+    if (moved) this.invalidate();
+    return moved;
+  }
+
+  /** Leave replay and return to the full, live series. */
+  stopReplay(): void {
+    if (!this.replay) return;
+    this.replay = null;
+    this.setViewport({ spacing: this.vp.spacing, right: this.liveRight() });
+    this.invalidate();
+  }
+
+  /** Null when not replaying. `time` is the moment up to which the market has been revealed. */
+  replayInfo(): { time: UTCSeconds; done: boolean } | null {
+    return this.replay ? { time: this.replay.time, done: this.replay.done } : null;
   }
 
   // ----------------------------------------------------------- navigation
@@ -267,18 +330,18 @@ export class ChartModel {
 
   /** Default zoom, newest bar in view. */
   resetView(): void {
-    this.setViewport({ spacing: this.initialSpacing, right: this.store.size - 1 + this.rightMargin });
+    this.setViewport({ spacing: this.initialSpacing, right: this.data.size - 1 + this.rightMargin });
   }
 
   /** Show the whole series. */
   fitContent(): void {
     const { plotWidth } = this.layout();
-    const n = Math.max(1, this.store.size + this.rightMargin);
-    this.setViewport({ spacing: plotWidth / n, right: this.store.size - 1 + this.rightMargin });
+    const n = Math.max(1, this.data.size + this.rightMargin);
+    this.setViewport({ spacing: plotWidth / n, right: this.data.size - 1 + this.rightMargin });
   }
 
   isAtLiveEdge(): boolean {
-    return this.store.size === 0 || this.vp.right >= this.store.size - 1;
+    return this.data.size === 0 || this.vp.right >= this.data.size - 1;
   }
 
   getViewport(): Viewport {
@@ -287,7 +350,7 @@ export class ChartModel {
 
   setViewport(vp: Viewport): void {
     const { plotWidth } = this.layout();
-    const next = clampViewport(vp, plotWidth, this.store.size);
+    const next = clampViewport(vp, plotWidth, this.data.size);
     if (next.spacing === this.vp.spacing && next.right === this.vp.right && !this.mainDirty) {
       return;
     }
@@ -297,27 +360,27 @@ export class ChartModel {
 
   visibleRangeInfo(): VisibleRangeInfo | null {
     const { plotWidth } = this.layout();
-    const range = visibleRange(this.vp, plotWidth, this.store.size);
+    const range = visibleRange(this.vp, plotWidth, this.data.size);
     if (!range) return null;
     return {
       fromIndex: range.from,
       toIndex: range.to,
-      from: this.store.time(range.from),
-      to: this.store.time(range.to),
+      from: this.data.time(range.from),
+      to: this.data.time(range.to),
       barsBefore: range.from,
       atLiveEdge: this.isAtLiveEdge(),
     };
   }
 
   private liveRight(): number {
-    return this.store.size - 1 + this.rightMargin;
+    return this.data.size - 1 + this.rightMargin;
   }
 
   private timeAtX(x: number): UTCSeconds | undefined {
-    if (!this.store.size) return undefined;
+    if (!this.data.size) return undefined;
     const { plotWidth } = this.layout();
-    const i = clamp(Math.round(xToIndex(this.vp, plotWidth, x)), 0, this.store.size - 1);
-    return this.store.time(i);
+    const i = clamp(Math.round(xToIndex(this.vp, plotWidth, x)), 0, this.data.size - 1);
+    return this.data.time(i);
   }
 
   // ------------------------------------------------------------ crosshair
@@ -334,11 +397,11 @@ export class ChartModel {
   /** What is under the crosshair: snapped bar + price at the pointer. Null when hidden or off the plot. */
   crosshairInfo(): CrosshairInfo | null {
     const point = this.crosshair;
-    if (!point || !this.store.size) return null;
+    if (!point || !this.data.size) return null;
     const { plotWidth, plotHeight } = this.layout();
     if (point.x < 0 || point.x > plotWidth || point.y < 0 || point.y > plotHeight) return null;
-    const index = clamp(Math.round(xToIndex(this.vp, plotWidth, point.x)), 0, this.store.size - 1);
-    const bar = this.store.bar(index);
+    const index = clamp(Math.round(xToIndex(this.vp, plotWidth, point.x)), 0, this.data.size - 1);
+    const bar = this.data.bar(index);
     if (!bar) return null;
     return {
       index,
@@ -371,8 +434,8 @@ export class ChartModel {
 
   private decimals(): number {
     if (this.precision !== undefined) return this.precision;
-    const n = this.store.size;
-    return autoDecimals(n ? this.store.close(n - 1) : 1);
+    const n = this.data.size;
+    return autoDecimals(n ? this.data.close(n - 1) : 1);
   }
 
   /** Snap a CSS-pixel coordinate to the device pixel grid so 1px lines stay crisp on any DPR. */
@@ -383,7 +446,7 @@ export class ChartModel {
   buildMainScene(): Scene {
     const b = this.mainBuilder;
     const th = this.theme;
-    const store = this.store;
+    const store = this.data;
     const L = this.layout();
     const { plotWidth, plotHeight } = L;
     b.begin(L.width, L.height);
@@ -475,7 +538,7 @@ export class ChartModel {
   }
 
   private drawCandles(b: SceneBuilder, range: IndexRange, plotWidth: number, plotHeight: number): void {
-    const store = this.store;
+    const store = this.data;
     const th = this.theme;
     const dpr = this.pixelRatio;
     const pr = this.priceRange;
@@ -536,15 +599,15 @@ export class ChartModel {
   }
 
   visibleGaps(range?: IndexRange | null): Gap[] {
-    const r = range ?? visibleRange(this.vp, this.layout().plotWidth, this.store.size);
+    const r = range ?? visibleRange(this.vp, this.layout().plotWidth, this.data.size);
     if (!r) return [];
-    return findGaps(this.store, this.barSeconds, Math.max(0, r.from - 1), r.to, this.sessionGap);
+    return findGaps(this.data, this.barSeconds, Math.max(0, r.from - 1), r.to, this.sessionGap);
   }
 
   buildOverlayScene(): Scene {
     const b = this.overlayBuilder;
     const th = this.theme;
-    const store = this.store;
+    const store = this.data;
     const L = this.layout();
     const { plotWidth, plotHeight } = L;
     b.begin(L.width, L.height);
@@ -574,6 +637,16 @@ export class ChartModel {
         th.labelText,
         { align: 'center', background: th.labelBackground, padX: 6, padY: 3 },
       );
+    }
+
+    if (this.replay) {
+      b.text('REPLAY  ' + formatFull(this.replay.time, this.tzOffset, true), plotWidth - 10, 14, '#0e1116', {
+        align: 'right',
+        bold: true,
+        background: th.warning,
+        padX: 7,
+        padY: 4,
+      });
     }
 
     // Legend: the hovered bar, or the newest one when nothing is hovered.

@@ -10,7 +10,8 @@
 import { ChartModel } from '../core/chart-model.ts';
 import type { ChartModelOptions, CrosshairInfo, VisibleRangeInfo } from '../core/chart-model.ts';
 import type { Theme } from '../core/theme.ts';
-import type { Bar, BarSource, Tick, Timeframe, UpdateResult } from '../core/types.ts';
+import type { ReplayOptions } from '../core/replay.ts';
+import type { Bar, BarSource, Tick, Timeframe, UpdateResult, UTCSeconds } from '../core/types.ts';
 import { CanvasRenderer } from '../render/canvas-renderer.ts';
 
 export interface ChartOptions extends ChartModelOptions {
@@ -25,6 +26,33 @@ export interface ChartEvents {
   crosshair: CrosshairInfo | null;
   /** Fired when the visible bars change (pan, zoom, resize, new data). */
   visibleRange: VisibleRangeInfo | null;
+  /** A click / tap on the plot that was not a drag: the bar and price under the pointer. */
+  click: CrosshairInfo;
+  /** Replay started, advanced, paused/resumed or stopped (null). */
+  replay: ReplayState | null;
+}
+
+export interface ReplayState {
+  /** The moment up to which the market has been revealed. */
+  time: UTCSeconds;
+  playing: boolean;
+  /** Steps per second while playing. */
+  speed: number;
+  /** True when the replay has caught up with the newest data. */
+  done: boolean;
+}
+
+export interface ReplayControls {
+  /** Hide everything from `time` on. `fineBars` (e.g. 1m bars) let the candle in progress form honestly. */
+  start(time: UTCSeconds, options?: ReplayOptions): void;
+  /** Reveal `count` more steps. Returns false at the end. */
+  step(count?: number): boolean;
+  /** Auto-advance at `stepsPerSecond` (default: the last used speed, initially 2). */
+  play(stepsPerSecond?: number): void;
+  pause(): void;
+  /** Leave replay and go back to the live series. */
+  stop(): void;
+  getState(): ReplayState | null;
 }
 
 export interface Chart {
@@ -43,6 +71,8 @@ export interface Chart {
   fitContent(): void;
   setTheme(theme: Partial<Theme>): void;
   setTitle(title: string): void;
+  /** Bar-by-bar replay of history with no look-ahead. */
+  readonly replay: ReplayControls;
   on<K extends keyof ChartEvents>(event: K, handler: (payload: ChartEvents[K]) => void): () => void;
   /** Remove every listener, observer, frame request and DOM node created by the chart. Idempotent. */
   destroy(): void;
@@ -84,7 +114,7 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
   const overlayRenderer = new CanvasRenderer(overlayCanvas, { fontFamily: options.fontFamily });
 
   // ------------------------------------------------------------- events
-  const handlers: Handlers = { crosshair: new Set(), visibleRange: new Set() };
+  const handlers: Handlers = { crosshair: new Set(), visibleRange: new Set(), click: new Set(), replay: new Set() };
   let lastCrosshairKey = '';
   let lastRangeKey = '';
 
@@ -244,11 +274,20 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
     root.releasePointerCapture?.(e.pointerId);
     pinchDistance = 0;
     if (e.pointerType === 'mouse') root.style.cursor = 'crosshair';
+    const tap = e.type === 'pointerup' && moved <= 6 && e.timeStamp - downAt < 400;
     // Touch: a tap pins the crosshair on a bar (there is no hover on a phone); a second tap unpins it.
-    if (e.pointerType === 'touch' && e.type === 'pointerup' && moved <= 6 && e.timeStamp - downAt < 400) {
+    if (e.pointerType === 'touch' && tap) {
       pinnedByTap = !pinnedByTap;
       model.setCrosshair(pinnedByTap ? local(e) : null);
       requestFrame();
+    }
+    if (tap && handlers.click.size) {
+      const before = model.crosshairInfo();
+      model.setCrosshair(local(e));
+      const info = model.crosshairInfo();
+      if (e.pointerType === 'touch' && !pinnedByTap) model.setCrosshair(null);
+      if (info) handlers.click.forEach((h) => h(info));
+      else if (before) model.setCrosshair(null);
     }
   };
   root.addEventListener('pointerup', release, { signal });
@@ -326,15 +365,84 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
     { signal },
   );
 
+  // -------------------------------------------------------------- replay
+  let replayTimer: ReturnType<typeof setInterval> | null = null;
+  let replaySpeed = 2;
+
+  function replayState(): ReplayState | null {
+    const info = model.replayInfo();
+    return info ? { time: info.time, done: info.done, playing: replayTimer !== null, speed: replaySpeed } : null;
+  }
+
+  function emitReplay(): void {
+    if (!handlers.replay.size) return;
+    const state = replayState();
+    handlers.replay.forEach((h) => h(state));
+  }
+
+  function pauseReplay(): void {
+    if (replayTimer === null) return;
+    clearInterval(replayTimer);
+    replayTimer = null;
+  }
+
+  const replay: ReplayControls = {
+    start(time, opts) {
+      if (destroyed) return;
+      pauseReplay();
+      model.startReplay(time, opts);
+      requestFrame();
+      emitReplay();
+    },
+    step(count = 1) {
+      if (destroyed) return false;
+      const moved = model.stepReplay(count);
+      if (moved) requestFrame();
+      else pauseReplay();
+      emitReplay();
+      return moved;
+    },
+    play(stepsPerSecond) {
+      if (destroyed || !model.replayInfo()) return;
+      if (stepsPerSecond !== undefined && stepsPerSecond > 0) replaySpeed = stepsPerSecond;
+      pauseReplay();
+      // Timers cannot fire faster than ~60 Hz reliably: above that, take several steps per tick.
+      const interval = Math.max(16, 1000 / replaySpeed);
+      const perTick = Math.max(1, Math.round((replaySpeed * interval) / 1000));
+      replayTimer = setInterval(() => {
+        if (!model.stepReplay(perTick)) pauseReplay();
+        requestFrame();
+        emitReplay();
+      }, interval);
+      emitReplay();
+    },
+    pause() {
+      pauseReplay();
+      emitReplay();
+    },
+    stop() {
+      pauseReplay();
+      if (destroyed) return;
+      model.stopReplay();
+      requestFrame();
+      emitReplay();
+    },
+    getState: replayState,
+  };
+
   // ---------------------------------------------------------- public API
   const guard = (): boolean => !destroyed;
 
   const chart: Chart = {
     model,
+    replay,
     setData(bars, opts) {
       if (!guard()) return;
+      const wasReplaying = model.replayInfo() !== null;
+      pauseReplay();
       model.setData(bars, opts);
       requestFrame();
+      if (wasReplaying) emitReplay();
     },
     mergeData(bars, source) {
       if (!guard()) return 0;
@@ -405,9 +513,13 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
       observer = null;
       if (frame) cancelAnimationFrame(frame);
       frame = 0;
+      pauseReplay();
       pointers.clear();
       handlers.crosshair.clear();
       handlers.visibleRange.clear();
+      handlers.click.clear();
+      handlers.replay.clear();
+      model.stopReplay();
       model.store.clear(); // drop the series so a leaked chart reference cannot pin megabytes
       // Release canvas backing stores right away instead of waiting for GC.
       mainCanvas.width = mainCanvas.height = 0;

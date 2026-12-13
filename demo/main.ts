@@ -101,9 +101,112 @@ async function loadOlder(): Promise<void> {
 }
 
 chart.on('visibleRange', (range) => {
-  if (range && range.barsBefore < 120) void loadOlder();
-  $('live').style.visibility = range && !range.atLiveEdge ? 'visible' : 'hidden';
+  if (range && range.barsBefore < 120 && !chart.replay.getState()) void loadOlder();
+  const show = range && !range.atLiveEdge && !chart.replay.getState();
+  $('live').style.visibility = show ? 'visible' : 'hidden';
 });
+
+// ---- replay
+const stage = $('stage');
+const replayButton = $('replay');
+const transport = $('transport');
+const SPEEDS = [1, 2, 5, 10, 30];
+const ICON_PLAY = '<svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true"><path d="M3 1.5l9 5.5-9 5.5v-11z"/></svg>';
+const ICON_PAUSE = '<svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true"><rect x="2.5" y="2" width="3.2" height="10" rx=".8"/><rect x="8.3" y="2" width="3.2" height="10" rx=".8"/></svg>';
+
+function setPicking(on: boolean): void {
+  stage.dataset.picking = String(on);
+  replayButton.setAttribute('aria-pressed', String(on || chart.replay.getState() !== null));
+}
+
+async function startReplay(time: number): Promise<void> {
+  setPicking(false);
+  const gen = generation;
+  let fineBars;
+  if (timeframe !== '1m') {
+    // 1-minute bars from the chosen moment on: the candle in progress will form minute by minute.
+    try {
+      fineBars = await feed.history({ symbol, timeframe: '1m', from: time, limit: 5000 });
+    } catch {
+      toast('Minute data unavailable: replay will step by whole ' + timeframe + ' bars');
+    }
+    if (gen !== generation) return;
+  }
+  chart.replay.start(time, { fineBars });
+}
+
+chart.on('click', (info) => {
+  if (stage.dataset.picking === 'true') void startReplay(info.time);
+});
+
+chart.on('replay', (state) => {
+  transport.dataset.on = String(state !== null);
+  replayButton.setAttribute('aria-pressed', String(state !== null));
+  if (!state) return;
+  $('rp-play').innerHTML = state.playing ? ICON_PAUSE : ICON_PLAY;
+  $('rp-play').setAttribute('aria-label', state.playing ? 'Pause' : 'Play');
+  const d = new Date(state.time * 1000);
+  const pad = (n: number): string => String(n).padStart(2, '0');
+  $('rp-clock').textContent = state.done
+    ? 'caught up with live'
+    : d.getDate() + ' ' + d.toLocaleString('en', { month: 'short' }) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  $('rp-speed')
+    .querySelectorAll('button')
+    .forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.speed) === state.speed)));
+});
+
+function togglePlay(): void {
+  const state = chart.replay.getState();
+  if (!state) return;
+  if (state.playing) chart.replay.pause();
+  else chart.replay.play();
+}
+
+replayButton.addEventListener('click', () => {
+  if (chart.replay.getState()) chart.replay.stop();
+  else setPicking(stage.dataset.picking !== 'true');
+});
+$('rp-play').innerHTML = ICON_PLAY;
+$('rp-play').addEventListener('click', togglePlay);
+$('rp-step').addEventListener('click', () => {
+  chart.replay.pause();
+  chart.replay.step();
+});
+$('rp-exit').addEventListener('click', () => chart.replay.stop());
+for (const speed of SPEEDS) {
+  const b = document.createElement('button');
+  b.textContent = speed + '×';
+  b.dataset.speed = String(speed);
+  b.title = speed + ' step' + (speed > 1 ? 's' : '') + ' per second';
+  b.setAttribute('aria-pressed', String(speed === 2));
+  b.addEventListener('click', () => {
+    const playing = chart.replay.getState()?.playing;
+    chart.replay.play(speed);
+    if (!playing) chart.replay.pause(); // changing speed while paused must not start playback
+  });
+  $('rp-speed').appendChild(b);
+}
+// Capture phase: while replaying, Space and → drive the replay instead of panning the chart.
+document.addEventListener(
+  'keydown',
+  (e) => {
+    if (e.key === 'Escape' && stage.dataset.picking === 'true') return setPicking(false);
+    if (!chart.replay.getState()) return;
+    if (e.key === ' ') {
+      e.preventDefault();
+      e.stopPropagation();
+      togglePlay();
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      e.stopPropagation();
+      chart.replay.pause();
+      chart.replay.step();
+    } else if (e.key === 'Escape') {
+      chart.replay.stop();
+    }
+  },
+  true,
+);
 
 // Authoritative bars lag ~1–2 minutes behind ticks: periodically sync the tail from history.
 const syncTimer = setInterval(() => void backfill(generation), 60_000);

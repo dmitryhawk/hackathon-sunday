@@ -1,0 +1,40 @@
+# Decisions
+
+What we built, what we rejected, and why. Written as we went, not after the fact.
+
+## Architecture
+
+| Decision | Why | What we rejected |
+|---|---|---|
+| Four layers: `core` (no DOM) → scene → `render` → `host` | The core must make sense outside a browser. `src/core` is type-checked **without the DOM lib** (`tsconfig.core.json`), so a stray `document` is a compile error, not a code-review finding. | One "Chart" class that owns a canvas — fastest to write, impossible to port. |
+| Core emits a **scene** (batched rects / lines / text in CSS px), renderers execute it | Porting to Flutter means rewriting one ~150-line file (`CustomPainter` over the same 5 commands). All math stays. | Core calling `ctx.fillRect` through an abstract "canvas-like" interface: leaks Canvas2D semantics (state machine, paths) into the port. |
+| Batches are reused `Float32Array`s | A frame with 2,000 candles allocates nothing → no GC hitches while panning. | One object per candle per frame. |
+| Time axis is **index-based** (`x = plotWidth − (right − i) · spacing`) | Markets close and feeds drop; a time-proportional axis draws holes for every weekend. Two numbers (`spacing`, `right`) describe the whole horizontal view, so pan/zoom/anchoring are one-liners. Missing intervals are **flagged explicitly** instead. | Time-proportional axis (uPlot/D3 style): right for sensor data, wrong for market sessions. |
+| Columnar `BarStore` (typed arrays, sorted, unique by time) with **one write path** | Duplicate, in-progress bar, late tick, out-of-order bar, backfill — all the same binary-search upsert. Rules are written down in `applyTick` and covered by tests. Maps 1:1 to `Float64List` in Dart. | Array of bar objects + ad-hoc `if` branches at call sites. |
+| Writes return a result (`appended / updated / inserted / ignored`), never throw | A feed sending garbage must not take the chart down. `ignored` does not bump `version`, so nothing is redrawn. | Exceptions on bad input. |
+| Two canvases: main + overlay | Crosshair moves on every pointer event; candles do not need to be redrawn for it. | One canvas, full redraw on hover. |
+| On-demand frames (`requestAnimationFrame` only when dirty) | Zero CPU when idle; no loop to forget in `destroy()`. | Perpetual rAF loop. |
+| All DOM listeners share one `AbortController` | `destroy()` cannot miss a listener by construction. | Manual `removeEventListener` bookkeeping. |
+| Chart knows nothing about data vendors; `Feed` is a separate contract | Twelve Data today, anything tomorrow; the test harness plugs a mock feed into the same API. | `chart.connect(apiKey)`. |
+| API key stays on a tiny proxy server | A key in browser code is public no matter how it is obfuscated — we do not pretend otherwise. The proxy also shares one upstream WebSocket (the vendor allows 3 per key). | Calling Twelve Data from the browser (CORS allows it; the key would leak). |
+| TypeScript + esbuild only, zero runtime dependencies in `src/` | "Lean" is checkable: 2 dev dependencies, ~26 kB minified. | Vite/webpack toolchains, any UI framework. |
+
+## Data facts that shaped the code (verified live, see `docs/`)
+
+- Twelve Data's WebSocket sends **price ticks, not candles**, and no volume for crypto → candles are built in the core; no volume pane.
+- Tick timestamps are **rounded to the minute** and switch to the new minute up to ~16 s late → "same time" cannot mean "duplicate"; only same time **and** price is a no-op.
+- History lags ~2 closed bars behind the stream → merging history with ticks is the normal path, not an edge case. The demo re-syncs the tail every minute; history is authoritative over tick-built bars.
+
+## Features
+
+### Built
+- **Replay with no look-ahead.** The replay owns a second store that contains only "what has happened so far" and is fed through the same `upsert` rules as live data. On higher timeframes the candle in progress forms **minute by minute from real 1m bars** and is replaced by the authoritative bar when it closes. Live data keeps flowing into the main store meanwhile, so leaving replay loses nothing.
+  *Why:* practising a read of the market is worthless if the future is on screen. In TradingView replay is a paid feature and reveals whole higher-timeframe bars at once.
+  *Honest limit:* on 1m we reveal whole bars — we have no tick history and will not invent an intrabar path.
+
+### Considered and rejected
+- **Continuous zoom across timeframes** (zooming out silently merges 1m → 5m → 1h). Rejected after review with a trader: a timeframe is a deliberate choice; levels, patterns and indicator values are defined per timeframe, and changing it implicitly changes what the trader is looking at without telling them.
+- **Strategy optimisation, portfolio backtest, event studies, alerts.** Real needs, but they are platform features (strategy engine, backend). In a 7-hour charting library they would be exactly the "half-baked widgets" the brief warns about.
+- **"Liquidation map" from estimated levels.** We have no open-interest or leverage data; drawing estimated levels would show a trader fiction. We show *actual* liquidation events instead and label the source.
+- **Volume pane.** The feed has no volume for crypto; an empty pane is clutter.
+- **Fake intrabar animation in replay on 1m.** See above.
