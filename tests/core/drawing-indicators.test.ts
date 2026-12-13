@@ -156,7 +156,7 @@ test('a level shows the live distance to the last price and its price on the axi
 
 // Found while writing these tests, reported to the owner of src/core: an off-scale level within the grab distance of
 // the plot edge is invisible but still catchable — a drag that starts at the very top or bottom moves it.
-test('a level just outside the visible price range cannot be grabbed (it is not drawn there)', { todo: 'drawingAt() does not skip levels whose y is outside the plot' }, () => {
+test('a level just outside the visible price range cannot be grabbed (it is not drawn there)', () => {
   const m = mount();
   const level = m.addLevelAt(100)!;
   m.scalePriceBy(1.0001, 0);

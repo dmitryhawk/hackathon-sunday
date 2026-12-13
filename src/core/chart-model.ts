@@ -1002,7 +1002,8 @@ export class ChartModel {
       const g = this.drawingGeometry(d);
       if (!g) continue;
       let hit = false;
-      if (d.type === 'level') hit = Math.abs(y - g.y1) <= slop;
+      // a level scrolled off the scale is not drawn, so it must not be grabbable either
+      if (d.type === 'level') hit = g.y1 >= 0 && g.y1 <= this.layout().plotHeight && Math.abs(y - g.y1) <= slop;
       else if (d.type === 'zone') {
         hit = x >= Math.min(g.x1, g.x2) - slop && x <= Math.max(g.x1, g.x2) + slop && y >= Math.min(g.y1, g.y2) - slop && y <= Math.max(g.y1, g.y2) + slop;
       } else {
