@@ -1167,6 +1167,7 @@ export class ChartModel {
 
   /** The drawing under a pointer position, topmost first. `slop` is the grab distance in px. */
   drawingAt(x: number, y: number, slop = 6): Drawing | null {
+    if (y < 0 || y > this.layout().plotHeight) return null; // drawings live in the price plot only
     for (let i = this.drawings.length - 1; i >= 0; i--) {
       const d = this.drawings[i];
       const g = this.drawingGeometry(d);
@@ -1306,6 +1307,7 @@ export class ChartModel {
 
   /** The pinned measurement under a pointer position, if any (topmost first). */
   measureAt(x: number, y: number): Measurement | null {
+    if (y < 0 || y > this.layout().plotHeight) return null; // measurements live in the price plot only
     for (let i = this.measures.length - 1; i >= 0; i--) {
       const g = this.measureGeometry(this.measures[i]);
       if (g && x >= Math.min(g.x1, g.x2) - 4 && x <= Math.max(g.x1, g.x2) + 4 && y >= Math.min(g.y1, g.y2) - 4 && y <= Math.max(g.y1, g.y2) + 4) {

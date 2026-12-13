@@ -320,7 +320,7 @@ test('crosshair: one vertical line through plot and panes; in a pane the axis la
 // Found in review 021, reported to the owner of src/core: drawingAt()/measureAt() test the geometry only, so a zone or a
 // measurement that extends past the price plot is "found" at a point inside a pane. The host never asks there (its own
 // zone check comes first — see tests/host/panes.test.ts), so this is an API-level inconsistency, not a visible defect.
-test('drawings and measurements whose geometry continues below the price plot are not caught from inside a pane', { todo: 'drawingAt() and measureAt() do not reject points outside the price plot' }, () => {
+test('drawings and measurements whose geometry continues below the price plot are not caught from inside a pane', () => {
   const m = mount(300, 1000, 700);
   m.setIndicators([{ type: 'rsi' }, { type: 'macd' }]);
   frame(m);
