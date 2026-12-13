@@ -68,6 +68,16 @@
     .ghost-x { color: #7d8590; background: transparent; }
     [hidden] { display: none !important; }
     button.toggle[aria-pressed="true"] { background: #d29922; border-color: #d29922; color: #0e1116; font-weight: 600; }
+    /* Phone: symbol + status on the first row, timeframes stretched on the second, tools below. */
+    @media (max-width: 640px) {
+      .bar .spacer { display: none; }
+      .bar #status { order: 1; margin-left: auto; }
+      .bar #symbol { order: 0; }
+      .bar #timeframes { order: 2; flex: 1 0 100%; }
+      .bar #timeframes button { flex: 1; min-width: 0; padding: 6px 0; }
+      .bar > button { order: 3; flex: 1 1 auto; }
+      .transport .segmented button { min-width: 28px; padding: 5px 6px; }
+    }
     @media (max-width: 560px) { .transport { bottom: 40px; gap: 4px; } .transport .clock { display: none; } }
     #toasts { position: fixed; right: 14px; bottom: 14px; display: flex; flex-direction: column; gap: 8px; z-index: 10; }
     .toast { background: #21262d; border: 1px solid #30363d; border-left: 3px solid #d29922; padding: 9px 12px; border-radius: 6px; max-width: 340px; box-shadow: 0 6px 20px rgba(0,0,0,.4); animation: in .18s ease-out; }
