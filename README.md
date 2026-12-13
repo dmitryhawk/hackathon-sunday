@@ -189,6 +189,8 @@ export function createMyFeed(url: string): Feed {
 
 Three feeds ship in `src/feed/`: `createProxyFeed()` (the demo server, reconnect with backoff), `createMockFeed({ seed })` (deterministic, no network; history is an exact aggregate of its ticks) and `withChaos(feed, options)` (damages any feed on purpose: duplicates, reordering, drops, late ticks, holes, manual disconnect).
 
+Closing holes after a reconnect is the one piece of glue every integration needs, so it ships too: `createBackfill(feed, { store: chart.model.store, merge: (bars, source) => chart.mergeData(bars, source) })`, then `run(symbol, timeframe, { until: now })` after `reconnecting → live` and plain `run()` on a slow timer (`src/feed/backfill.ts`). It requests the hole itself — the oldest one near the live edge — instead of "the last few bars", which never reaches a hole once a fresh bar has opened to the right of it.
+
 ## How edge cases are handled
 
 Every write goes through one rule set in [`src/core/bar-store.ts`](src/core/bar-store.ts) (`upsert` / `applyTick`).
@@ -256,6 +258,6 @@ src/feed/      types (contract), proxy, mock, chaos, random
 server/        index (HTTP + WS relay), twelvedata (vendor adapter), liquidations (OKX)
 demo/          index.html + main.ts, harness.html + harness.ts
 examples/      vanilla.html, embedded.html
-tests/         core/, feed/, host/, render/ — 173 tests, node --test
+tests/         core/, feed/, host/, render/ — 184 tests, node --test
 docs/          twelvedata-api.md, liquidations.md   (in Russian: working notes of what was verified live)
 ```
