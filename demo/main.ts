@@ -23,6 +23,7 @@ let generation = 0; // guards against responses that arrive after the user switc
 let loadingOlder = false;
 let noMoreHistory = false;
 let lastTickAt = 0;
+let loading = false; // true between a symbol/timeframe switch and its history arriving
 
 function toast(message: string, kind: 'warn' | 'error' | 'ok' = 'warn'): void {
   const el = document.createElement('div');
@@ -44,6 +45,7 @@ async function load(): Promise<void> {
   noMoreHistory = false;
   chart.setTitle(symbol);
   setStatus('connecting', 'loading history');
+  loading = true;
   try {
     const bars = await feed.history({ symbol, timeframe, limit: 1000 });
     if (gen !== generation) return;
@@ -51,6 +53,8 @@ async function load(): Promise<void> {
   } catch (err) {
     if (gen !== generation) return;
     toast('History failed: ' + (err as Error).message, 'error');
+  } finally {
+    if (gen === generation) loading = false;
   }
 
   void loadLiquidations(gen);
@@ -105,6 +109,8 @@ async function loadLiquidations(gen: number): Promise<void> {
 
 /** Re-fetch the tail: closes holes after a reconnect and replaces tick-built bars with authoritative ones. */
 async function backfill(gen: number): Promise<void> {
+  // While a switch is loading, the store still holds the PREVIOUS series: its last time is not ours to use.
+  if (loading) return;
   const from = chart.model.store.lastTime;
   if (from === undefined) return;
   try {
@@ -314,9 +320,11 @@ chart.on('replay', (state) => {
   $('rp-play').setAttribute('aria-label', state.playing ? 'Pause' : 'Play');
   const d = new Date(state.time * 1000);
   const pad = (n: number): string => String(n).padStart(2, '0');
+  $('rp-clock').title = state.fine || timeframe === '1m' ? '' : 'No minute data for this stretch: each step reveals one whole ' + timeframe + ' bar';
   $('rp-clock').textContent = state.done
     ? 'caught up with live'
-    : d.getDate() + ' ' + d.toLocaleString('en', { month: 'short' }) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+    : (state.fine || timeframe === '1m' ? '' : '▮ whole bars · ') +
+      d.getDate() + ' ' + d.toLocaleString('en', { month: 'short' }) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
   $('rp-speed')
     .querySelectorAll('button')
     .forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.speed) === state.speed)));

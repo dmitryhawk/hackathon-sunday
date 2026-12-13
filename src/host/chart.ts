@@ -29,6 +29,12 @@ export interface ChartOptions extends ChartModelOptions {
   fontFamily?: string;
   /** Set to false to manage size yourself via chart.resize(w, h). Default: follow the container. */
   autoResize?: boolean;
+  /**
+   * For charts embedded in a scrolling page. When true, a vertical swipe and a plain mouse wheel scroll
+   * the PAGE (the chart keeps horizontal drag, pinch, and Ctrl/⌘+wheel zoom), so the user never gets
+   * stuck on the chart. Default false: the chart owns every gesture, which is right for a full-screen view.
+   */
+  pageScroll?: boolean;
 }
 
 export interface ChartEvents {
@@ -52,6 +58,8 @@ export interface ReplayState {
   speed: number;
   /** True when the replay has caught up with the newest data. */
   done: boolean;
+  /** True while the candle in progress forms from finer bars; false = stepping by whole bars here. */
+  fine: boolean;
 }
 
 export interface ReplayControls {
@@ -133,12 +141,32 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
 
   // ---------------------------------------------------------------- DOM
   const root = document.createElement('div');
+  const pageScroll = options.pageScroll === true;
+  const idleTouchAction = pageScroll ? 'pan-y' : 'none';
   root.style.cssText =
-    'position:relative;width:100%;height:100%;overflow:hidden;touch-action:none;user-select:none;' +
+    'position:relative;width:100%;height:100%;overflow:hidden;user-select:none;' +
     '-webkit-user-select:none;-webkit-tap-highlight-color:transparent;outline:none;cursor:crosshair;';
+  root.style.touchAction = idleTouchAction;
   root.tabIndex = 0;
-  root.setAttribute('role', 'img');
-  root.setAttribute('aria-label', 'Price chart');
+  // An interactive, keyboard-operable widget — not an image. The label carries a live text summary.
+  root.setAttribute('role', 'application');
+  root.setAttribute('aria-roledescription', 'interactive price chart');
+  root.setAttribute('aria-label', 'Price chart. Arrow keys pan, plus and minus zoom, Home returns to the newest bar.');
+  // outline:none above would hide keyboard focus; draw our own ring, only for keyboard focus.
+  root.addEventListener(
+    'focus',
+    () => {
+      let keyboard = true;
+      try {
+        keyboard = root.matches(':focus-visible');
+      } catch {
+        /* old engines: show the ring */
+      }
+      if (keyboard) root.style.boxShadow = 'inset 0 0 0 2px #58a6ff';
+    },
+    { signal },
+  );
+  root.addEventListener('blur', () => (root.style.boxShadow = ''), { signal });
   const mainCanvas = document.createElement('canvas');
   const overlayCanvas = document.createElement('canvas');
   for (const c of [mainCanvas, overlayCanvas]) {
@@ -203,6 +231,22 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
     }
     if (model.overlayDirty) overlayRenderer.draw(model.buildOverlayScene(), true);
     emitChanges();
+    refreshLabel();
+  }
+
+  /** Keep a text equivalent of the picture for assistive tech; throttled so a live feed does not spam it. */
+  let labelAt = 0;
+  function refreshLabel(): void {
+    const now = Date.now();
+    if (now - labelAt < 5000) return;
+    labelAt = now;
+    const d = model.describe();
+    if (!d) return;
+    root.setAttribute(
+      'aria-label',
+      `${d.symbol || 'Price'} ${d.timeframe} chart, ${d.mode}. Last ${d.close}, ${d.changePct >= 0 ? 'up' : 'down'} ${Math.abs(d.changePct)}% over ${d.bars} bars. ` +
+        `High ${d.high.price}, low ${d.low.price}. Arrow keys pan, plus and minus zoom, Home returns to the newest bar.`,
+    );
   }
 
   function applySize(width: number, height: number): void {
@@ -430,6 +474,8 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
   root.addEventListener(
     'wheel',
     (e) => {
+      // Embedded mode: a plain vertical wheel belongs to the page; zoom needs Ctrl/⌘ (or a pinch, which sets ctrlKey).
+      if (pageScroll && !e.ctrlKey && !e.metaKey && Math.abs(e.deltaY) >= Math.abs(e.deltaX)) return;
       e.preventDefault();
       const p = local(e);
       const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? model.height : 1;
@@ -440,7 +486,7 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
         requestFrame();
         return;
       }
-      if (e.ctrlKey || Math.abs(dy) >= Math.abs(dx)) {
+      if (e.ctrlKey || e.metaKey || Math.abs(dy) >= Math.abs(dx)) {
         // ctrlKey = trackpad pinch. Exponential mapping keeps zoom speed uniform at any scale.
         const k = e.ctrlKey ? 0.012 : 0.0018;
         model.zoomAt(p.x, Math.exp(-dy * k));
@@ -513,7 +559,9 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
 
   function replayState(): ReplayState | null {
     const info = model.replayInfo();
-    return info ? { time: info.time, done: info.done, playing: replayTimer !== null, speed: replaySpeed } : null;
+    return info
+      ? { time: info.time, done: info.done, fine: info.fine, playing: replayTimer !== null, speed: replaySpeed }
+      : null;
   }
 
   function emitReplay(): void {
@@ -681,6 +729,8 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
     setMeasureMode(enabled) {
       if (!guard()) return;
       measureMode = enabled;
+      // Measuring needs vertical drags even in an embedded chart.
+      root.style.touchAction = enabled ? 'none' : idleTouchAction;
       if (!enabled && measuring) {
         measuring = false;
         model.cancelMeasure();

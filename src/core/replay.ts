@@ -60,6 +60,14 @@ export class Replay {
     return this.cursor;
   }
 
+  /**
+   * True while the candle in progress is being formed from finer bars. False means the next step
+   * reveals a whole bar (no finer data for this stretch) — the UI should say so rather than hide it.
+   */
+  get usingFine(): boolean {
+    return this.fineUsable();
+  }
+
   /** True when there is nothing left to reveal (replay caught up with the source). */
   get done(): boolean {
     return !this.fineUsable() && this.source.lowerBound(this.alignedCursor()) >= this.source.size;

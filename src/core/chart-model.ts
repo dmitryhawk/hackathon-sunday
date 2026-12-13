@@ -208,7 +208,7 @@ export class ChartModel {
     this.title = options.title ?? '';
     this.rightMargin = options.rightMarginBars ?? 6;
     this.initialSpacing = options.barSpacing ?? 8;
-    this.tzOffset = options.timezoneOffsetMinutes ?? 0;
+    this.tzOffset = Number.isFinite(options.timezoneOffsetMinutes) ? (options.timezoneOffsetMinutes as number) : 0;
     this.precision = options.pricePrecision;
     this.sessionGap = options.sessionGapSeconds ?? 0;
     this.vp = { spacing: this.initialSpacing, right: 0 };
@@ -802,8 +802,8 @@ export class ChartModel {
   }
 
   /** Null when not replaying. `time` is the moment up to which the market has been revealed. */
-  replayInfo(): { time: UTCSeconds; done: boolean } | null {
-    return this.replay ? { time: this.replay.time, done: this.replay.done } : null;
+  replayInfo(): { time: UTCSeconds; done: boolean; fine: boolean } | null {
+    return this.replay ? { time: this.replay.time, done: this.replay.done, fine: this.replay.usingFine } : null;
   }
 
   // ---------------------------------------------------------- price scale
