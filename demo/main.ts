@@ -3,7 +3,7 @@
  * this file is what an integrator would write.
  */
 import { createChart, DEFAULT_EXPORT_FIELDS, EXPORT_FIELDS, findGaps, TIMEFRAMES } from '../src/index.ts';
-import type { DrawTool, ExportField, IndicatorSpec, Marker, SeriesType, Timeframe } from '../src/index.ts';
+import type { DrawTool, ExportField, IndicatorSpec, Marker, SeriesType, Tick, Timeframe } from '../src/index.ts';
 import { createProxyFeed } from '../src/feed/proxy.ts';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -93,19 +93,63 @@ function prefetchTimeframes(gen: number): void {
   void gen;
 }
 
+/**
+ * Ticks received in the last minutes, kept across timeframe switches. The vendor's history lags the
+ * stream by a bar or two, so after a switch the newest minutes exist only in what we heard ourselves.
+ * Replaying these ticks into the new series fills that stretch instead of leaving a hole, and gives
+ * the candle in progress its true open rather than "the price at the moment of the click".
+ */
+const recentTicks: Tick[] = [];
+let subscribedSymbol = '';
+
+function rememberTick(tick: Tick): void {
+  recentTicks.push(tick);
+  if (recentTicks.length > 1800) recentTicks.splice(0, recentTicks.length - 1500); // ~25 minutes at 1 tick/s
+}
+
+/** Feed the remembered ticks to the chart. Ticks for bars history already has change nothing (see BarStore.applyTick). */
+function replayRecentTicks(): void {
+  for (const tick of recentTicks) chart.pushTick(tick);
+}
+
 async function load(): Promise<void> {
   const gen = ++generation;
   gapTries.clear();
-  unsubscribe();
+  if (subscribedSymbol !== symbol) {
+    // New instrument: new stream, nothing remembered applies. A timeframe switch keeps the stream open.
+    unsubscribe();
+    recentTicks.length = 0;
+    subscribedSymbol = symbol;
+    let wasDown = false;
+    const forSymbol = symbol;
+    unsubscribe = feed.subscribe(symbol, {
+      onTick(tick) {
+        if (symbol !== forSymbol) return;
+        lastTickAt = Date.now();
+        rememberTick(tick);
+        // While a new series is still loading, the chart shows the previous timeframe: only remember.
+        if (!loading) chart.pushTick(tick);
+      },
+      onStatus(status) {
+        if (symbol !== forSymbol) return;
+        setStatus(status.state, status.detail ? status.state + ' · ' + status.detail : status.state);
+        if (status.state === 'reconnecting') wasDown = true;
+        if (status.state === 'live' && wasDown) {
+          wasDown = false;
+          void backfill(generation); // the stream does not replay what we missed: close the hole from history
+        }
+      },
+    });
+  }
   noMoreHistory = false;
   chart.setTitle(symbol);
-  setStatus('connecting', 'loading history');
   const key = symbol + '|' + timeframe;
   const cached = historyCache.get(key);
   if (cached) {
     // Seen before (or prefetched): show it NOW, then bring the tail up to date in the background.
     // Measured: a history request costs 0.33–0.45 s at the vendor; a switch should not wait for that.
     chart.setData(cached, { timeframe });
+    replayRecentTicks();
     refreshMarks();
     loading = false;
     setLoading(false);
@@ -126,6 +170,7 @@ async function load(): Promise<void> {
       historyCache.set(key, bars);
       if (gen !== generation) return;
       chart.setData(bars, { timeframe });
+      replayRecentTicks();
       refreshMarks();
     } catch (err) {
       if (gen !== generation) return;
@@ -147,24 +192,6 @@ async function load(): Promise<void> {
   }
   void loadCompare(gen);
   prefetchTimeframes(gen);
-
-  let wasDown = false;
-  unsubscribe = feed.subscribe(symbol, {
-    onTick(tick) {
-      if (gen !== generation) return;
-      lastTickAt = Date.now();
-      chart.pushTick(tick);
-    },
-    onStatus(status) {
-      if (gen !== generation) return;
-      setStatus(status.state, status.detail ? status.state + ' · ' + status.detail : status.state);
-      if (status.state === 'reconnecting') wasDown = true;
-      if (status.state === 'live' && wasDown) {
-        wasDown = false;
-        void backfill(gen); // the stream does not replay what we missed: close the hole from history
-      }
-    },
-  });
 }
 
 /** Comparison lines: same timeframe, their own history and live ticks, rebased by the chart at the anchor. */
@@ -821,7 +848,15 @@ document.addEventListener(
 );
 
 // Authoritative bars lag ~1–2 minutes behind ticks: periodically sync the tail from history.
-const syncTimer = setInterval(() => void backfill(generation), 60_000);
+// Every minute as a matter of course — and every 10 s while a hole sits right behind the live candle,
+// so a bar the vendor publishes late is picked up as soon as it exists instead of up to a minute later.
+let syncTick = 0;
+const syncTimer = setInterval(() => {
+  syncTick++;
+  const store = chart.model.store;
+  const edgeHole = store.size > 2 && findGaps(store, TIMEFRAMES[timeframe], store.size - 6, store.size - 1).length > 0;
+  if (edgeHole || syncTick % 6 === 0) void backfill(generation);
+}, 10_000);
 // "Seconds since the last tick" — a stale feed must be visible, not silent.
 const ageTimer = setInterval(() => {
   if ($('status').dataset.state !== 'live' || !lastTickAt) return;
