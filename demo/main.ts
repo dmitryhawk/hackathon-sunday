@@ -38,6 +38,24 @@ function toast(message: string, kind: 'warn' | 'error' | 'ok' = 'warn'): void {
   setTimeout(() => el.remove(), 5000);
 }
 
+/**
+ * Loading state of the stage. With no bars yet, a skeleton stands in for the chart; when bars are already
+ * on screen (symbol / timeframe switch) only a thin progress line shows and the old picture stays.
+ */
+function setLoading(on: boolean): void {
+  const stage = $('stage');
+  const empty = chart.model.store.size === 0;
+  stage.dataset.loading = String(on);
+  stage.dataset.empty = String(empty);
+  if (!on && empty) {
+    // Loading finished and there is still nothing to draw: say so instead of leaving a silent skeleton.
+    stage.dataset.loading = 'true';
+    $('skeleton-note').textContent = 'No data yet — retrying when the feed answers';
+  } else {
+    $('skeleton-note').textContent = 'Loading market data…';
+  }
+}
+
 function setStatus(state: string, text: string): void {
   $('status').dataset.state = state;
   $('status-text').textContent = text;
@@ -52,6 +70,7 @@ async function load(): Promise<void> {
   chart.setTitle(symbol);
   setStatus('connecting', 'loading history');
   loading = true;
+  setLoading(true);
   try {
     const bars = await feed.history({ symbol, timeframe, limit: 1000 });
     if (gen !== generation) return;
@@ -61,7 +80,10 @@ async function load(): Promise<void> {
     if (gen !== generation) return;
     toast('History failed: ' + (err as Error).message, 'error');
   } finally {
-    if (gen === generation) loading = false;
+    if (gen === generation) {
+      loading = false;
+      setLoading(false);
+    }
   }
 
   void loadLiquidations(gen);
@@ -202,6 +224,7 @@ async function loadOlder(): Promise<void> {
 }
 
 chart.on('visibleRange', (range) => {
+  if (range && $('stage').dataset.empty === 'true') setLoading(loading); // first bars arrived (possibly from ticks alone)
   if (range && range.barsBefore < 120 && !chart.replay.getState()) void loadOlder();
   const show = range && !range.atLiveEdge && !chart.replay.getState();
   $('live').style.visibility = show ? 'visible' : 'hidden';
@@ -267,6 +290,7 @@ const SERIES: [SeriesType, string, string][] = [
   ['line', 'Line', 'A line through the closes'],
   ['area', 'Area', 'The same line with a filled area'],
 ];
+$('series-type').textContent = '';
 for (const [type, label, hint] of SERIES) {
   const b = document.createElement('button');
   b.textContent = label;
@@ -331,6 +355,7 @@ function setDrawTool(tool: DrawTool | null): void {
   $('draw-tools').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String((x as HTMLElement).dataset.tool === tool)));
   if (tool && measureOn) $('measure').click(); // one pointer mode at a time
 }
+$('draw-tools').textContent = '';
 for (const [tool, label, hint] of DRAW) {
   const b = document.createElement('button');
   b.textContent = label;
@@ -682,6 +707,7 @@ const ageTimer = setInterval(() => {
 
 // ---- toolbar
 const tfBox = $('timeframes');
+tfBox.textContent = ''; // the page ships static buttons so the toolbar is complete before this script runs
 for (const tf of Object.keys(TIMEFRAMES) as Timeframe[]) {
   const b = document.createElement('button');
   b.textContent = tf;

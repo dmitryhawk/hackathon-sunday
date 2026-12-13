@@ -53,6 +53,30 @@
     body.compact .bar-main > *:not(#symbol) { display: none; }
     body.compact .popover { display: none !important; }
 
+    /* Skeleton: what the chart will look like, shown until the first bars arrive (and never over real data). */
+    .skeleton { position: absolute; inset: 0; display: none; background: #0e1116; z-index: 3; }
+    #stage[data-loading="true"][data-empty="true"] .skeleton, #stage:not([data-empty]) .skeleton { display: block; }
+    .skeleton b, .skeleton i::before, .skeleton i::after { background: #1b212b; border-radius: 3px; animation: sk 1.4s ease-in-out infinite; }
+    .sk-legend { position: absolute; left: 10px; top: 9px; display: flex; gap: 10px; }
+    .sk-legend b { display: block; height: 11px; width: 92px; } .sk-legend b:nth-child(2) { width: 150px; } .sk-legend b:nth-child(3) { width: 60px; }
+    .sk-plot { position: absolute; left: 0; right: 64px; top: 40px; bottom: 26px; display: flex; align-items: stretch; gap: 3px; padding: 0 6px; overflow: hidden; }
+    .sk-plot i { position: relative; flex: 1 1 0; max-width: 14px; min-width: 3px; }
+    .sk-plot i::before { content: ""; position: absolute; left: calc(50% - .5px); width: 1px; top: var(--t); height: var(--h); }
+    .sk-plot i::after { content: ""; position: absolute; left: 12%; right: 12%; top: calc(var(--t) + var(--h) * var(--bt) / 100%); height: calc(var(--h) * var(--bh) / 100%); border-radius: 1px; }
+    .sk-plot i:nth-child(3n)::after, .sk-plot i:nth-child(3n)::before { animation-delay: .25s; } .sk-plot i:nth-child(3n+1)::after, .sk-plot i:nth-child(3n+1)::before { animation-delay: .5s; }
+    .sk-axis { position: absolute; right: 8px; top: 40px; bottom: 26px; width: 48px; display: flex; flex-direction: column; justify-content: space-around; border-left: 1px solid #1b212b; padding-left: 8px; }
+    .sk-axis b { display: block; height: 9px; width: 40px; }
+    .sk-time { position: absolute; left: 0; right: 64px; bottom: 0; height: 26px; display: flex; align-items: center; justify-content: space-around; border-top: 1px solid #1b212b; }
+    .sk-time b { display: block; height: 9px; width: 34px; }
+    .sk-note { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 7px 12px; border-radius: 999px; background: rgba(22,27,34,.9); border: 1px solid #2a313c; color: #7d8590; font-size: 12px; white-space: nowrap; }
+    @keyframes sk { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
+    /* Thin progress line for every later load (symbol or timeframe switch): the old chart stays visible under it. */
+    .progress { position: absolute; left: 0; right: 0; top: 0; height: 2px; z-index: 4; overflow: hidden; display: none; }
+    #stage[data-loading="true"] .progress { display: block; }
+    .progress::before { content: ""; position: absolute; top: 0; bottom: 0; width: 35%; background: #1f6feb; border-radius: 2px; animation: slide 1.1s ease-in-out infinite; }
+    @keyframes slide { from { left: -35%; } to { left: 100%; } }
+    @media (prefers-reduced-motion: reduce) { .skeleton b, .skeleton i::before, .skeleton i::after, .progress::before { animation: none; } .progress::before { left: 0; width: 100%; opacity: .5; } }
+
     /* Replay transport: floats over the chart, bottom centre. */
     .transport { position: absolute; left: 50%; bottom: 44px; transform: translateX(-50%); display: none; align-items: center; gap: 8px; padding: 6px; background: rgba(22,27,34,.92); backdrop-filter: blur(8px); border: 1px solid #2a313c; border-radius: 14px; box-shadow: 0 12px 32px rgba(0,0,0,.5); z-index: 5; white-space: nowrap; }
     .transport[data-on="true"] { display: inline-flex; }
@@ -114,11 +138,11 @@
       </button>
       <ul class="menu" id="symbol-menu" role="listbox" aria-label="Symbol"></ul>
     </div>
-    <span class="segmented" id="timeframes" role="group" aria-label="Timeframe"></span>
-    <span class="segmented" id="series-type" role="group" aria-label="Series type"></span>
+    <span class="segmented" id="timeframes" role="group" aria-label="Timeframe"><button aria-pressed="true">1m</button><button aria-pressed="false">5m</button><button aria-pressed="false">15m</button><button aria-pressed="false">30m</button><button aria-pressed="false">1h</button><button aria-pressed="false">4h</button><button aria-pressed="false">1d</button></span>
+    <span class="segmented" id="series-type" role="group" aria-label="Series type"><button aria-pressed="true">Candles</button><button aria-pressed="false">Line</button><button aria-pressed="false">Area</button></span>
     <div class="tools" role="group" aria-label="Tools">
     <button id="indicators" class="toggle" aria-pressed="false" aria-haspopup="dialog" aria-expanded="false" title="Moving averages and Bollinger Bands drawn over the price">Indicators</button>
-    <span class="segmented" id="draw-tools" role="group" aria-label="Drawing tools"></span>
+    <span class="segmented" id="draw-tools" role="group" aria-label="Drawing tools"><button aria-pressed="false">Level</button><button aria-pressed="false">Trend</button><button aria-pressed="false">Zone</button></span>
     <button id="draw-clear" class="ghost-x" title="Remove all drawings" hidden>Clear</button>
     <button id="marks" class="toggle" aria-pressed="false" title="Marks on bars: the high and low of the range on screen and its three largest liquidations. Hover a marked bar for details.">Marks</button>
     <button id="compare" class="toggle" aria-pressed="false" aria-haspopup="dialog" aria-expanded="false" title="Overlay other instruments as % change from one anchor point you choose">Compare</button>
@@ -128,16 +152,24 @@
     <button id="profile" class="toggle" aria-pressed="false" title="Price levels where the market spent the most time in the visible range: the busiest level (POC) and the band holding 70% of the time. Time at price, not volume — this feed has no volume.">Levels</button>
     <button id="replay" class="toggle" aria-pressed="false" title="Replay history bar by bar, without seeing the future">Replay</button>
     <button id="export" aria-haspopup="dialog" aria-expanded="false" title="Export what you see as CSV / JSON, or a summary for an AI assistant">Export</button>
-    <button id="live" title="Jump to the newest bar">Live ⟶</button>
+    <button id="live" title="Jump to the newest bar" style="visibility:hidden">Live ⟶</button>
     </div>
    </div>
    <div class="bar-end">
-    <button id="fs" title="Full screen (F)" aria-label="Full screen" aria-pressed="false"></button>
+    <button id="fs" title="Full screen (F)" aria-label="Full screen" aria-pressed="false"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2H2v4M10 2h4v4M6 14H2v-4M10 14h4v-4"/></svg></button>
     <span class="status" id="status" data-state="connecting"><span class="dot"></span><span id="status-text">connecting</span></span>
    </div>
   </div>
-  <div id="stage">
+  <div id="stage" data-loading="true">
+    <div class="progress" aria-hidden="true"></div>
     <div id="chart"></div>
+    <div class="skeleton" id="skeleton" aria-hidden="true">
+      <div class="sk-legend"><b></b><b></b><b></b></div>
+      <div class="sk-plot"><i style="--t:48%;--h:9%;--bt:19%;--bh:35%"></i><i style="--t:49%;--h:14%;--bt:26%;--bh:54%"></i><i style="--t:57%;--h:13%;--bt:28%;--bh:63%"></i><i style="--t:67%;--h:4%;--bt:34%;--bh:30%"></i><i style="--t:65%;--h:8%;--bt:63%;--bh:17%"></i><i style="--t:67%;--h:15%;--bt:28%;--bh:34%"></i><i style="--t:72%;--h:10%;--bt:29%;--bh:14%"></i><i style="--t:70%;--h:15%;--bt:36%;--bh:48%"></i><i style="--t:80%;--h:4%;--bt:38%;--bh:6%"></i><i style="--t:74%;--h:12%;--bt:17%;--bh:49%"></i><i style="--t:71%;--h:9%;--bt:31%;--bh:27%"></i><i style="--t:73%;--h:11%;--bt:12%;--bh:70%"></i><i style="--t:75%;--h:9%;--bt:35%;--bh:36%"></i><i style="--t:74%;--h:7%;--bt:45%;--bh:21%"></i><i style="--t:67%;--h:12%;--bt:37%;--bh:44%"></i><i style="--t:67%;--h:10%;--bt:35%;--bh:13%"></i><i style="--t:64%;--h:12%;--bt:20%;--bh:33%"></i><i style="--t:63%;--h:15%;--bt:21%;--bh:47%"></i><i style="--t:70%;--h:11%;--bt:32%;--bh:57%"></i><i style="--t:71%;--h:12%;--bt:41%;--bh:26%"></i><i style="--t:67%;--h:14%;--bt:19%;--bh:49%"></i><i style="--t:64%;--h:9%;--bt:44%;--bh:19%"></i><i style="--t:56%;--h:15%;--bt:38%;--bh:40%"></i><i style="--t:57%;--h:9%;--bt:15%;--bh:34%"></i><i style="--t:50%;--h:14%;--bt:43%;--bh:19%"></i><i style="--t:53%;--h:11%;--bt:26%;--bh:35%"></i><i style="--t:57%;--h:14%;--bt:24%;--bh:63%"></i><i style="--t:67%;--h:13%;--bt:10%;--bh:53%"></i><i style="--t:73%;--h:12%;--bt:19%;--bh:56%"></i><i style="--t:74%;--h:11%;--bt:12%;--bh:59%"></i><i style="--t:69%;--h:11%;--bt:48%;--bh:8%"></i><i style="--t:65%;--h:12%;--bt:20%;--bh:55%"></i><i style="--t:62%;--h:14%;--bt:39%;--bh:18%"></i><i style="--t:69%;--h:10%;--bt:18%;--bh:61%"></i></div>
+      <div class="sk-axis"><b></b><b></b><b></b><b></b><b></b><b></b></div>
+      <div class="sk-time"><b></b><b></b><b></b><b></b></div>
+      <div class="sk-note" id="skeleton-note">Loading market data…</div>
+    </div>
     <div class="transport" id="transport" data-on="false" role="toolbar" aria-label="Replay controls">
       <button class="icon primary" id="rp-play" title="Play / pause (Space)" aria-label="Play"></button>
       <button class="icon" id="rp-step" title="Step forward (→)" aria-label="Step forward">
