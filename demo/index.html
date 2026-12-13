@@ -62,7 +62,7 @@
     .transport .clock { padding: 0 6px; color: #c9d1d9; font-variant-numeric: tabular-nums; min-width: 128px; text-align: center; }
     .transport .ghost { background: transparent; }
     /* Export popover */
-    .popover { position: absolute; top: 48px; right: 10px; width: min(380px, calc(100vw - 20px)); padding: 14px; background: #161b22; border: 1px solid #2a313c; border-radius: 12px; box-shadow: 0 16px 40px rgba(0,0,0,.55); z-index: 30; display: none; }
+    .popover { box-sizing: border-box; position: absolute; top: 48px; right: 10px; width: min(380px, calc(100vw - 20px)); padding: 14px; background: #161b22; border: 1px solid #2a313c; border-radius: 12px; box-shadow: 0 16px 40px rgba(0,0,0,.55); z-index: 30; display: none; }
     .popover[data-open="true"] { display: block; animation: in .14s ease-out; }
     .popover h3 { margin: 0 0 2px; font-size: 14px; color: #f0f6fc; }
     .popover p { margin: 0 0 12px; color: #7d8590; font-size: 12px; }
@@ -90,6 +90,8 @@
       .bar #timeframes button { flex: 1; min-width: 0; padding: 6px 0; }
       .bar #series-type { order: 3; }
       .tools { order: 4; }
+      /* Phone: panels come up from the bottom as a sheet, so they never cover the button that opened them. */
+      .popover { position: fixed; top: auto; bottom: 10px; left: 10px; right: 10px; width: auto; }
       .tools > button { flex: 1 1 auto; }
       #status-text { max-width: 40vw; }
       .transport .segmented button { min-width: 28px; padding: 5px 6px; }

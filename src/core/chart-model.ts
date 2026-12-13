@@ -1867,7 +1867,9 @@ export class ChartModel {
     }
 
     if (this.replay) {
-      b.text('REPLAY  ' + formatFull(this.replay.time, this.tzOffset, true), plotWidth - 10, 14, '#0e1116', {
+      // On a narrow chart the badge would sit on top of the legend: shorten it and drop it one row.
+      const narrow = plotWidth <= 420;
+      b.text(narrow ? 'REPLAY ' + formatClock(this.replay.time, this.tzOffset) : 'REPLAY  ' + formatFull(this.replay.time, this.tzOffset, true), plotWidth - 10, narrow ? 32 : 14, '#0e1116', {
         align: 'right',
         bold: true,
         background: th.warning,
