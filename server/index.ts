@@ -20,6 +20,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gzip } from 'node:zlib';
 import { WebSocketServer } from 'ws';
 import type { WebSocket } from 'ws';
 import type { Feed, FeedStatus } from '../src/feed/types.ts';
@@ -168,9 +169,34 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
   }, 30000);
 
   // ---- HTTP ---------------------------------------------------------------------------------------
+  /**
+   * Send a body, gzip-compressed when the client accepts it and the content is text. Price history is highly
+   * repetitive JSON (2000 bars ≈ 170 kB → ≈ 40 kB), and on a phone over a tunnel the transfer is what the user waits for.
+   * `Vary: Accept-Encoding` is always set on compressible responses so a cache never serves gzip to a client without it.
+   */
+  const acceptsGzip = new WeakSet<ServerResponse>();
+  function deliver(res: ServerResponse, code: number, headers: Record<string, string | number>, body: Buffer, head = false): void {
+    const type = String(headers['Content-Type'] ?? '');
+    const compressible = /^(application\/json|text\/|image\/svg)/.test(type);
+    if (compressible) headers.Vary = 'Accept-Encoding';
+    if (!compressible || !acceptsGzip.has(res) || body.length < 1024) {
+      res.writeHead(code, { ...headers, 'Content-Length': body.length });
+      res.end(head ? undefined : body);
+      return;
+    }
+    gzip(body, { level: 6 }, (err, packed) => {
+      if (err) { // never fail a request because of compression: send it as it is
+        res.writeHead(code, { ...headers, 'Content-Length': body.length });
+        res.end(head ? undefined : body);
+        return;
+      }
+      res.writeHead(code, { ...headers, 'Content-Encoding': 'gzip', 'Content-Length': packed.length });
+      res.end(head ? undefined : packed);
+    });
+  }
+
   function json(res: ServerResponse, code: number, body: unknown): void {
-    res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
-    res.end(JSON.stringify(body));
+    deliver(res, code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' }, Buffer.from(JSON.stringify(body)));
   }
 
   async function handleHistory(url: URL, res: ServerResponse): Promise<void> {
@@ -232,8 +258,7 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
         let file = candidate;
         if ((await stat(file)).isDirectory()) file = join(file, 'index.html');
         const body = await readFile(file);
-        res.writeHead(200, { 'Content-Type': MIME[extname(file).toLowerCase()] ?? 'application/octet-stream', 'Cache-Control': 'no-cache', 'Content-Length': body.length });
-        res.end(head ? undefined : body);
+        deliver(res, 200, { 'Content-Type': MIME[extname(file).toLowerCase()] ?? 'application/octet-stream', 'Cache-Control': 'no-cache' }, body, head);
         return;
       } catch { /* try the next root */ }
     }
@@ -242,6 +267,7 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
 
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? '/', 'http://localhost');
+    if (/\bgzip\b/i.test(String(req.headers['accept-encoding'] ?? ''))) acceptsGzip.add(res);
     if (req.method !== 'GET' && req.method !== 'HEAD') { json(res, 405, { error: 'method not allowed' }); return; }
     if (url.pathname === '/api/health') {
       json(res, 200, { mode, upstream: streams.size ? lastStatus.state : 'idle', detail: lastStatus.detail, liquidations: liquidations.state, clients: clients.size, symbols: [...streams.keys()] });

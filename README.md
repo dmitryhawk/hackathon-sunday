@@ -7,7 +7,7 @@ No charting library, no framework: a DOM-free core, a Canvas renderer, a thin br
 
 *This image was produced by `npm run snapshot`: the DOM-free core builds a scene and a second, string-only renderer ([`src/render/svg-renderer.ts`](src/render/svg-renderer.ts)) turns it into SVG — no browser, no canvas. Data is synthetic.*
 
-- **Zero runtime dependencies** in `src/`. The library is one file: 70.8 kB minified, 24.5 kB gzipped (`dist/pulse-chart.min.js`).
+- **Zero runtime dependencies** in `src/`. The library is one file: 71.1 kB minified, 24.5 kB gzipped (`dist/pulse-chart.min.js`).
 - **Core without a browser.** `src/core` is type-checked without the DOM lib (`tsconfig.core.json`): using `document` there is a compile error.
 - **Live data done carefully.** History + ticks, duplicates, out-of-order and late ticks, holes, reconnects — each has one written rule and a test.
 - Why things are the way they are: [DECISIONS.md](DECISIONS.md). How it compares with six charting libraries and with TradingView, checked against primary sources with a protocol fixed in advance — including the claims of ours it refuted: [docs/research.md](docs/research.md). What the data vendor really sends: [docs/twelvedata-api.md](docs/twelvedata-api.md).
@@ -74,7 +74,7 @@ One line per feature: what it is and which pain it removes. The reasoning, limit
 
 | Feature | What it does | The pain it removes |
 |---|---|---|
-| **Replay with no look-ahead** (`chart.replay`) | Re-plays history step by step; on higher timeframes the candle in progress forms minute by minute from real 1m bars. | Practising a read of the market is worthless if the future is on screen. None of the six charting libraries we read documents a replay; in the hosted TradingView product intraday replay depends on the plan (`docs/research.md`). |
+| **Replay with no look-ahead** (`chart.replay`) | Re-plays history step by step; on higher timeframes the candle in progress forms minute by minute from real 1m bars. The detail is loaded in the background and sized per timeframe (1m bars under 5m and 15m, 5m under 30m and 1h, 15m under 4h, 1h under 1d), so replay starts instantly. | Practising a read of the market is worthless if the future is on screen. None of the six charting libraries we read documents a replay; in the hosted TradingView product intraday replay depends on the plan (`docs/research.md`). |
 | **Comparison with an explicit anchor** (`setCompare`) | Other instruments as lines rebased onto the main price scale at one bar the user picks and can drag. | Lightweight Charts, Highcharts Stock and amCharts all take the first (visible) value as the 0% point; none documents a base the user can choose. Here pan and zoom never change the numbers. |
 | **Pinned measurements** (`setMeasureMode`, Shift+drag) | Δ price, Δ %, bars and time between two points, anchored to time and price, so they stay exactly where they were released through pan, zoom, resize and timeframe switches; several coexist. | Comparing two moves side by side needs measurements that stay. Highcharts Stock and amCharts have this; Lightweight Charts only as a plugin example. |
 | **Time-at-price profile** (`setProfile`) | Where price spent the most time in the visible range: point of control and 70% value area. | In TradingView profile indicators start at a paid plan; in Lightweight Charts it is a plugin example. Named honestly: time at price, not volume — the feed has no volume. |
@@ -145,7 +145,7 @@ The chart follows its container through a `ResizeObserver`; there is nothing to 
 | `setCompareAnchor(time)` / `getCompare()` | Move the 0% point (or drag its line); read the anchor and the % change of each series. |
 | `exportData({ range?, fields?, format? })` | Visible or all bars as CSV or JSON. |
 | `describe(range?)` | Plain-data summary of what is on screen (range, change, gaps, mode). |
-| `replay.start(time, { fineBars? })` / `step()` / `play(speed?)` / `pause()` / `stop()` / `getState()` | Bar-by-bar replay with no look-ahead. |
+| `replay.start(time, { fineBars? })` / `setFineBars(bars, fineSeconds?)` / `step()` / `play(speed?)` / `pause()` / `stop()` / `getState()` | Bar-by-bar replay with no look-ahead. Finer bars for candle formation can be passed at start or supplied later with `setFineBars` — the replay starts at once on whole bars and switches to the detail when it arrives. |
 | `on(event, handler) → unsubscribe` | Events below. |
 | `destroy()` | Remove everything the chart created. Idempotent; every method is inert afterwards. |
 | `model` | The platform-independent `ChartModel`, for tests and advanced integrations. |
@@ -268,6 +268,6 @@ src/feed/      types (contract), proxy, mock, chaos, random
 server/        index (HTTP + WS relay), twelvedata (vendor adapter), liquidations (OKX)
 demo/          index.html + main.ts, harness.html + harness.ts
 examples/      vanilla.html, embedded.html
-tests/         core/, feed/, host/, render/ — 263 tests, node --test
+tests/         core/, feed/, host/, render/ — 272 tests, node --test
 docs/          twelvedata-api.md, liquidations.md   (in Russian: working notes of what was verified live)
 ```
