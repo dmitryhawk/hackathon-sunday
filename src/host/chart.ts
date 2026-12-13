@@ -8,7 +8,8 @@
  * Every listener is registered with one AbortController signal, so destroy() cannot miss one.
  */
 import { ChartModel } from '../core/chart-model.ts';
-import type { ChartModelOptions, CrosshairInfo, VisibleRangeInfo } from '../core/chart-model.ts';
+import type { ChartDescription, ChartModelOptions, CrosshairInfo, VisibleRangeInfo } from '../core/chart-model.ts';
+import type { ExportField } from '../core/export.ts';
 import type { Theme } from '../core/theme.ts';
 import type { HeatPoint } from '../core/profile.ts';
 import type { ReplayOptions } from '../core/replay.ts';
@@ -78,6 +79,10 @@ export interface Chart {
   setHeat(points: readonly HeatPoint[] | null, options?: { label?: string; unit?: string }): void;
   /** Append live heat points. */
   addHeat(points: readonly HeatPoint[]): void;
+  /** Bars with derived fields as CSV or JSON — the visible range by default. */
+  exportData(options?: { range?: 'visible' | 'all'; fields?: readonly ExportField[]; format?: 'csv' | 'json' }): string;
+  /** Machine-readable summary of what is on screen (for AI agents, logs, accessibility). */
+  describe(range?: 'visible' | 'all'): ChartDescription | null;
   /** Bar-by-bar replay of history with no look-ahead. */
   readonly replay: ReplayControls;
   on<K extends keyof ChartEvents>(event: K, handler: (payload: ChartEvents[K]) => void): () => void;
@@ -519,6 +524,12 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
       if (!guard()) return;
       model.addHeat(points);
       requestFrame();
+    },
+    exportData(opts) {
+      return guard() ? model.exportData(opts) : '';
+    },
+    describe(range) {
+      return guard() ? model.describe(range) : null;
     },
     on(event, handler) {
       if (destroyed) return () => {}; // a dead chart must not hold on to callbacks

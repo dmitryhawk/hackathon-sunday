@@ -11,6 +11,8 @@
  * hovering never re-draws candles.
  */
 import { BarStore, findGaps } from './bar-store.ts';
+import { DEFAULT_EXPORT_FIELDS, exportRows, summarizeRange, toCSV } from './export.ts';
+import type { ExportField, ExportRow, RangeSummary } from './export.ts';
 import { timeAtPrice } from './profile.ts';
 import type { HeatPoint, PriceProfile } from './profile.ts';
 import { Replay } from './replay.ts';
@@ -88,6 +90,15 @@ export interface VisibleRangeInfo {
   barsBefore: number;
   /** True when the newest bar is on screen (the chart is following live data). */
   atLiveEdge: boolean;
+}
+
+export interface ChartDescription extends RangeSummary {
+  symbol: string;
+  timeframe: Timeframe;
+  /** live = newest bar on screen; history = scrolled back; replay = future is hidden. */
+  mode: 'live' | 'history' | 'replay';
+  /** Totals of the heat layer over the range (e.g. liquidated size by side). */
+  heat?: { label: string; unit: string; up: number; down: number; other: number };
 }
 
 const AXIS_HEIGHT = 26;
@@ -330,6 +341,54 @@ export class ChartModel {
 
   get heatCount(): number {
     return this.heat.length;
+  }
+
+  // --------------------------------------------------------------- export
+
+  private exportBounds(range: 'visible' | 'all'): IndexRange | null {
+    if (!this.data.size) return null;
+    if (range === 'all') return { from: 0, to: this.data.size - 1 };
+    return visibleRange(this.vp, this.layout().plotWidth, this.data.size);
+  }
+
+  /** Per-bar rows with the chosen fields, for the visible bars or everything loaded. Respects replay (no look-ahead). */
+  rows(options: { range?: 'visible' | 'all'; fields?: readonly ExportField[] } = {}): ExportRow[] {
+    const bounds = this.exportBounds(options.range ?? 'visible');
+    if (!bounds) return [];
+    return exportRows(this.data, bounds.from, bounds.to, this.barSeconds, options.fields ?? DEFAULT_EXPORT_FIELDS);
+  }
+
+  /** The same rows serialised as CSV (RFC 4180) or pretty-printed JSON. */
+  exportData(options: { range?: 'visible' | 'all'; fields?: readonly ExportField[]; format?: 'csv' | 'json' } = {}): string {
+    const fields = options.fields ?? DEFAULT_EXPORT_FIELDS;
+    const rows = this.rows({ range: options.range, fields });
+    return options.format === 'json' ? JSON.stringify(rows, null, 2) : toCSV(rows, fields);
+  }
+
+  /** A compact, machine-readable summary of what is on screen — for an AI agent, a log or a screen reader. */
+  describe(range: 'visible' | 'all' = 'visible'): ChartDescription | null {
+    const bounds = this.exportBounds(range);
+    if (!bounds) return null;
+    const summary = summarizeRange(this.data, bounds.from, bounds.to, this.barSeconds, this.sessionGap);
+    if (!summary) return null;
+    const out: ChartDescription = {
+      symbol: this.title,
+      timeframe: this.timeframe,
+      mode: this.replay ? 'replay' : this.isAtLiveEdge() ? 'live' : 'history',
+      ...summary,
+    };
+    if (this.heat.length && this.heatLabel) {
+      const sums = { up: 0, down: 0, other: 0 };
+      for (let i = bounds.from; i <= bounds.to; i++) {
+        const s = this.heatAt(i);
+        sums.up += s.up;
+        sums.down += s.down;
+        sums.other += s.other;
+      }
+      const round = (v: number): number => Number(v.toFixed(6));
+      out.heat = { label: this.heatLabel, unit: this.heatUnit, up: round(sums.up), down: round(sums.down), other: round(sums.other) };
+    }
+    return out;
   }
 
   // --------------------------------------------------------------- replay
@@ -723,7 +782,7 @@ export class ChartModel {
     if (!(peak > 0)) return;
     const th = this.theme;
     const rgb = [th.heatNeutral, th.heatUp, th.heatDown];
-    const alphas = [0.28, 0.48, 0.7, 0.95];
+    const alphas = [0.42, 0.6, 0.8, 1];
     const batches = rgb.map((c) => alphas.map((a) => b.rects('rgba(' + c + ',' + a + ')')));
     const w = clamp(this.vp.spacing, 5, 18);
     cells.forEach((sum, key) => {

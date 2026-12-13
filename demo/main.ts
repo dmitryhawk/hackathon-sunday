@@ -2,8 +2,8 @@
  * Demo glue: wires a Feed to the chart. Everything here uses only the public API —
  * this file is what an integrator would write.
  */
-import { createChart, TIMEFRAMES } from '../src/index.ts';
-import type { Timeframe } from '../src/index.ts';
+import { createChart, DEFAULT_EXPORT_FIELDS, EXPORT_FIELDS, TIMEFRAMES } from '../src/index.ts';
+import type { ExportField, Timeframe } from '../src/index.ts';
 import { createProxyFeed } from '../src/feed/proxy.ts';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -17,14 +17,16 @@ const chart = createChart($('chart'), { timezoneOffsetMinutes: -new Date().getTi
 let symbol = params.get('symbol') ?? 'BTC/USD';
 let timeframe: Timeframe = (params.get('tf') as Timeframe) in TIMEFRAMES ? (params.get('tf') as Timeframe) : '1m';
 let unsubscribe = (): void => {};
+let unsubscribeLiq = (): void => {};
+let liqOn = params.get('liq') !== '0';
 let generation = 0; // guards against responses that arrive after the user switched symbol/timeframe
 let loadingOlder = false;
 let noMoreHistory = false;
 let lastTickAt = 0;
 
-function toast(message: string, kind: 'warn' | 'error' = 'warn'): void {
+function toast(message: string, kind: 'warn' | 'error' | 'ok' = 'warn'): void {
   const el = document.createElement('div');
-  el.className = 'toast' + (kind === 'error' ? ' error' : '');
+  el.className = 'toast' + (kind === 'error' ? ' error' : kind === 'ok' ? ' ok' : '');
   el.textContent = message;
   $('toasts').appendChild(el);
   setTimeout(() => el.remove(), 5000);
@@ -38,6 +40,7 @@ function setStatus(state: string, text: string): void {
 async function load(): Promise<void> {
   const gen = ++generation;
   unsubscribe();
+  unsubscribeLiq();
   noMoreHistory = false;
   chart.setTitle(symbol);
   setStatus('connecting', 'loading history');
@@ -49,6 +52,8 @@ async function load(): Promise<void> {
     if (gen !== generation) return;
     toast('History failed: ' + (err as Error).message, 'error');
   }
+
+  void loadLiquidations(gen);
 
   let wasDown = false;
   unsubscribe = feed.subscribe(symbol, {
@@ -67,6 +72,35 @@ async function load(): Promise<void> {
       }
     },
   });
+}
+
+/**
+ * Liquidation events → the chart's generic heat layer. A liquidated LONG is a forced sell, so it is
+ * coloured like a down candle; a liquidated SHORT like an up candle. The source is always shown.
+ */
+async function loadLiquidations(gen: number): Promise<void> {
+  unsubscribeLiq();
+  unsubscribeLiq = (): void => {};
+  chart.setHeat(null);
+  if (!liqOn) return;
+  const unit = symbol.split('/')[0];
+  const toHeat = (e: { time: number; price: number; size: number; side: 'long' | 'short' }) => ({
+    time: e.time,
+    price: e.price,
+    value: e.size,
+    side: e.side === 'long' ? ('down' as const) : ('up' as const),
+  });
+  try {
+    const { source, events } = await feed.liquidations(symbol);
+    if (gen !== generation || !liqOn) return;
+    if (source === 'none') return; // no derivatives venue for this symbol: show nothing rather than something made up
+    chart.setHeat(events.map(toHeat), { label: 'Liquidations · ' + source, unit });
+    unsubscribeLiq = feed.onLiquidation(symbol, (e) => {
+      if (gen === generation) chart.addHeat([toHeat(e)]);
+    });
+  } catch {
+    toast('Liquidation feed is unavailable');
+  }
 }
 
 /** Re-fetch the tail: closes holes after a reconnect and replaces tick-built bars with authoritative ones. */
@@ -106,11 +140,118 @@ chart.on('visibleRange', (range) => {
   $('live').style.visibility = show ? 'visible' : 'hidden';
 });
 
+// ---- liquidations
+$('liq').setAttribute('aria-pressed', String(liqOn));
+$('liq').addEventListener('click', () => {
+  liqOn = !liqOn;
+  $('liq').setAttribute('aria-pressed', String(liqOn));
+  void loadLiquidations(generation);
+});
+
 // ---- time-at-price profile
 $('profile').addEventListener('click', () => {
   const on = !chart.model.profileEnabled;
   chart.setProfile(on);
   $('profile').setAttribute('aria-pressed', String(on));
+});
+
+// ---- export
+const exportPanel = $('export-panel');
+const exportButton = $('export');
+let exRange: 'visible' | 'all' = 'visible';
+let exFormat: 'csv' | 'json' = 'csv';
+const exFields = new Set<ExportField>(DEFAULT_EXPORT_FIELDS);
+
+function segmented<T extends string>(host: HTMLElement, items: [T, string][], current: T, pick: (v: T) => void): void {
+  for (const [value, label] of items) {
+    const b = document.createElement('button');
+    b.textContent = label;
+    b.setAttribute('aria-pressed', String(value === current));
+    b.addEventListener('click', () => {
+      host.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      pick(value);
+    });
+    host.appendChild(b);
+  }
+}
+
+function selectedFields(): ExportField[] {
+  return EXPORT_FIELDS.filter((f) => exFields.has(f)); // keep the canonical column order
+}
+
+function refreshExportMeta(): void {
+  const rows = chart.model.rows({ range: exRange, fields: ['time'] }).length;
+  $('ex-meta').textContent = rows + ' bars · ' + selectedFields().length + ' columns · ' + symbol + ' ' + timeframe;
+}
+
+function setExportOpen(open: boolean): void {
+  exportPanel.dataset.open = String(open);
+  exportButton.setAttribute('aria-expanded', String(open));
+  if (open) refreshExportMeta();
+}
+
+segmented($('ex-range'), [['visible', 'Visible'], ['all', 'All loaded']], exRange, (v) => {
+  exRange = v;
+  refreshExportMeta();
+});
+segmented($('ex-format'), [['csv', 'CSV'], ['json', 'JSON']], exFormat, (v) => {
+  exFormat = v;
+});
+for (const field of EXPORT_FIELDS) {
+  const b = document.createElement('button');
+  b.textContent = field.replace(/_/g, ' ');
+  b.setAttribute('aria-pressed', String(exFields.has(field)));
+  b.addEventListener('click', () => {
+    if (exFields.has(field)) exFields.delete(field);
+    else exFields.add(field);
+    b.setAttribute('aria-pressed', String(exFields.has(field)));
+    refreshExportMeta();
+  });
+  $('ex-fields').appendChild(b);
+}
+
+function exportText(): string | null {
+  const fields = selectedFields();
+  if (!fields.length) {
+    toast('Pick at least one column');
+    return null;
+  }
+  return chart.exportData({ range: exRange, fields, format: exFormat });
+}
+
+async function copy(text: string, what: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(what + ' copied to the clipboard', 'ok');
+  } catch {
+    toast('Clipboard is not available in this context', 'error');
+  }
+}
+
+exportButton.addEventListener('click', () => setExportOpen(exportPanel.dataset.open !== 'true'));
+$('ex-copy').addEventListener('click', () => {
+  const text = exportText();
+  if (text) void copy(text, exFormat.toUpperCase());
+});
+$('ex-summary').addEventListener('click', () => {
+  const summary = chart.describe(exRange);
+  if (summary) void copy(JSON.stringify(summary, null, 2), 'Summary');
+  else toast('Nothing to describe yet');
+});
+$('ex-download').addEventListener('click', () => {
+  const text = exportText();
+  if (!text) return;
+  const blob = new Blob([text], { type: exFormat === 'csv' ? 'text/csv;charset=utf-8' : 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = symbol.replace(/[^A-Za-z0-9]+/g, '-') + '_' + timeframe + '_' + new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.' + exFormat;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+document.addEventListener('pointerdown', (e) => {
+  const target = e.target as Node;
+  if (!exportPanel.contains(target) && !exportButton.contains(target)) setExportOpen(false);
 });
 
 // ---- replay
@@ -313,6 +454,7 @@ window.addEventListener('pagehide', () => {
   clearInterval(syncTimer);
   clearInterval(ageTimer);
   unsubscribe();
+  unsubscribeLiq();
   feed.destroy();
   chart.destroy();
 });

@@ -8,7 +8,7 @@
     :root { color-scheme: dark; }
     html, body { margin: 0; height: 100%; background: #0e1116; color: #c9d1d9; font: 13px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
     body { display: flex; flex-direction: column; }
-    .bar { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-bottom: 1px solid #1b212b; flex-wrap: wrap; }
+    .bar { position: relative; display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-bottom: 1px solid #1b212b; flex-wrap: wrap; }
     .bar .spacer { flex: 1; }
     button { font: inherit; color: inherit; background: #161b22; border: 1px solid #2a313c; border-radius: 8px; padding: 6px 12px; cursor: pointer; transition: border-color .12s, background .12s; }
     button:hover { border-color: #3d4654; }
@@ -50,11 +50,26 @@
     .transport .primary:hover { background: #388bfd; border-color: #388bfd; }
     .transport .clock { padding: 0 6px; color: #c9d1d9; font-variant-numeric: tabular-nums; min-width: 128px; text-align: center; }
     .transport .ghost { background: transparent; }
+    /* Export popover */
+    .popover { position: absolute; top: 48px; right: 10px; width: min(380px, calc(100vw - 20px)); padding: 14px; background: #161b22; border: 1px solid #2a313c; border-radius: 12px; box-shadow: 0 16px 40px rgba(0,0,0,.55); z-index: 30; display: none; }
+    .popover[data-open="true"] { display: block; animation: in .14s ease-out; }
+    .popover h3 { margin: 0 0 2px; font-size: 14px; color: #f0f6fc; }
+    .popover p { margin: 0 0 12px; color: #7d8590; font-size: 12px; }
+    .popover .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 10px 0; }
+    .popover .label { color: #7d8590; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; margin: 12px 0 6px; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chips button { padding: 4px 9px; border-radius: 999px; font-size: 12px; color: #7d8590; }
+    .chips button[aria-pressed="true"] { background: rgba(31,111,235,.18); border-color: #1f6feb; color: #c9d8f0; }
+    .popover .actions { display: flex; gap: 8px; margin-top: 14px; }
+    .popover .actions button { flex: 1; }
+    .popover .actions .primary { background: #1f6feb; border-color: #1f6feb; color: #fff; font-weight: 600; }
+    .popover .meta { color: #7d8590; font-size: 12px; font-variant-numeric: tabular-nums; }
     button.toggle[aria-pressed="true"] { background: #d29922; border-color: #d29922; color: #0e1116; font-weight: 600; }
     @media (max-width: 560px) { .transport { bottom: 40px; gap: 4px; } .transport .clock { display: none; } }
     #toasts { position: fixed; right: 14px; bottom: 14px; display: flex; flex-direction: column; gap: 8px; z-index: 10; }
     .toast { background: #21262d; border: 1px solid #30363d; border-left: 3px solid #d29922; padding: 9px 12px; border-radius: 6px; max-width: 340px; box-shadow: 0 6px 20px rgba(0,0,0,.4); animation: in .18s ease-out; }
     .toast.error { border-left-color: #ef5350; }
+    .toast.ok { border-left-color: #26a69a; }
     @keyframes in { from { opacity: 0; transform: translateY(6px); } }
   </style>
 </head>
@@ -69,8 +84,10 @@
     </div>
     <span class="segmented" id="timeframes" role="group" aria-label="Timeframe"></span>
     <span class="spacer"></span>
+    <button id="liq" class="toggle" aria-pressed="true" title="Liquidation events (forced closes on a perpetual-futures venue) drawn at the price and time they happened">Liquidations</button>
     <button id="profile" class="toggle" aria-pressed="false" title="Time-at-price profile of the visible range: where price spent the most time (POC, value area)">Profile</button>
     <button id="replay" class="toggle" aria-pressed="false" title="Replay history bar by bar, without seeing the future">Replay</button>
+    <button id="export" aria-haspopup="dialog" aria-expanded="false" title="Export what you see as CSV / JSON, or a summary for an AI assistant">Export</button>
     <button id="live" title="Jump to the newest bar">Live ⟶</button>
     <span class="status" id="status" data-state="connecting"><span class="dot"></span><span id="status-text">connecting</span></span>
   </div>
@@ -84,6 +101,20 @@
       <span class="segmented" id="rp-speed" role="group" aria-label="Replay speed"></span>
       <span class="clock" id="rp-clock"></span>
       <button class="ghost" id="rp-exit" title="Leave replay and return to live data">Exit to live</button>
+    </div>
+  </div>
+  <div class="popover" id="export-panel" role="dialog" aria-label="Export data" data-open="false">
+    <h3>Export data</h3>
+    <p>Pick the columns you need — the file opens in Excel or goes straight to an AI assistant.</p>
+    <div class="row"><span>Range</span><span class="segmented" id="ex-range"></span></div>
+    <div class="row"><span>Format</span><span class="segmented" id="ex-format"></span></div>
+    <div class="label">Columns</div>
+    <div class="chips" id="ex-fields"></div>
+    <div class="row meta"><span id="ex-meta"></span></div>
+    <div class="actions">
+      <button id="ex-summary" title="A compact JSON description of the range: trend, extremes, value area, data quality">Copy summary for AI</button>
+      <button id="ex-copy">Copy</button>
+      <button id="ex-download" class="primary">Download</button>
     </div>
   </div>
   <div id="toasts" aria-live="polite"></div>
