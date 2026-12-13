@@ -1094,9 +1094,13 @@ export class ChartModel {
     }
 
     const labelDecimals = Math.max(Math.min(decimals, pTicks.decimals), 0);
+    // A tick label that would peek out from under the last-price badge is dropped: two prices on top
+    // of each other are unreadable, and the badge is the one that matters.
+    const badgeY = store.size ? priceToY(pr, plotHeight, store.close(store.size - 1)) : NaN;
     for (const v of pTicks.values) {
       const y = priceToY(pr, plotHeight, v);
       if (y < 8 || y > plotHeight - 6) continue;
+      if (Math.abs(y - badgeY) < th.fontSize + 4) continue;
       b.text(formatPrice(v, Math.max(labelDecimals, pTicks.decimals)), plotWidth + 8, y, th.textMuted);
     }
     for (const t of tTicks) {
