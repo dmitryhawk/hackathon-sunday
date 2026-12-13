@@ -267,6 +267,6 @@ src/feed/      types (contract), proxy, mock, chaos, random
 server/        index (HTTP + WS relay), twelvedata (vendor adapter), liquidations (OKX)
 demo/          index.html + main.ts, harness.html + harness.ts
 examples/      vanilla.html, embedded.html
-tests/         core/, feed/, host/, render/ — 235 tests, node --test (1 marked `todo`: an open finding of our own review, with the expected behaviour written down)
+tests/         core/, feed/, host/, render/ — 235 tests, node --test
 docs/          twelvedata-api.md, liquidations.md   (in Russian: working notes of what was verified live)
 ```
