@@ -1,0 +1,15 @@
+# docker compose up --build   →   http://localhost:8080
+# The Twelve Data key is optional: put TWELVEDATA_API_KEY=... into .env for live data,
+# otherwise the server starts in mock mode with deterministic synthetic data.
+services:
+  pulse-chart:
+    build: .
+    image: pulse-chart-demo
+    ports:
+      - "${PORT:-8080}:8080"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      PORT: "8080"
+    restart: unless-stopped

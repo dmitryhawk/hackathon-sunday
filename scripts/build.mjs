@@ -6,3 +6,4 @@ await build({ ...common, format: 'esm', outfile: 'dist/pulse-chart.esm.js' });
 await build({ ...common, format: 'iife', globalName: 'PulseChart', outfile: 'dist/pulse-chart.iife.js' });
 await build({ ...common, format: 'iife', globalName: 'PulseChart', minify: true, sourcemap: false, outfile: 'dist/pulse-chart.min.js' });
 await build({ entryPoints: ['demo/main.ts'], bundle: true, target: 'es2020', format: 'esm', sourcemap: true, outfile: 'demo/dist/main.js', logLevel: 'info' });
+await build({ entryPoints: ['demo/harness.ts'], bundle: true, target: 'es2020', format: 'esm', sourcemap: true, outfile: 'demo/dist/harness.js', logLevel: 'info' });
