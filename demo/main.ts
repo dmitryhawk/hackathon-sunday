@@ -942,7 +942,7 @@ for (const tf of Object.keys(TIMEFRAMES) as Timeframe[]) {
 const SYMBOLS: { symbol: string; name: string }[] = [
   { symbol: 'BTC/USD', name: 'Bitcoin' },
   { symbol: 'ETH/USD', name: 'Ethereum' },
-  { symbol: 'SOL/USD', name: 'Solana' },
+  { symbol: 'BNB/USD', name: 'BNB' },
   { symbol: 'XRP/USD', name: 'XRP' },
 ];
 const dropdown = $('symbol');

@@ -82,7 +82,7 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
 
   // ---- live tail: minute bars the server aggregates itself, for the stretch REST has not published yet ----
   const tail = new LiveTail(30);
-  const tailSymbols = (options.liveTail ?? (options.feed ? [] : ['BTC/USD', 'ETH/USD', 'SOL/USD', 'XRP/USD'])).map((s) => s.toUpperCase());
+  const tailSymbols = (options.liveTail ?? (options.feed ? [] : ['BTC/USD', 'ETH/USD', 'BNB/USD', 'XRP/USD'])).map((s) => s.toUpperCase());
   const stopTail = tailSymbols.map((symbol) => feed.subscribe(symbol, { onTick: (tick) => tail.push(symbol, tick) }));
 
   // ---- tick relay ---------------------------------------------------------------------------------

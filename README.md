@@ -54,7 +54,7 @@ npm start                     # → http://localhost:8080
 
 | URL | What |
 |---|---|
-| `/` | demo: live BTC/USD, ETH/USD, SOL/USD and XRP/USD, timeframes, series types, indicators and RSI / MACD panes, drawing tools, markers, replay, comparison, measurements, profile, liquidation events, export |
+| `/` | demo: live BTC/USD, ETH/USD, BNB/USD and XRP/USD, timeframes, series types, indicators and RSI / MACD panes, drawing tools, markers, replay, comparison, measurements, profile, liquidation events, export |
 | `/harness.html` | chaos harness: break the stream with sliders, disconnect / reconnect, create / destroy ×50 |
 | `/examples/vanilla.html` | one `<script>` tag, no build step, no data server |
 | `/examples/embedded.html` | a long scrolling page: three charts with `pageScroll: true` in different containers plus one inside an `<iframe>` |
