@@ -7,7 +7,7 @@ No charting library, no framework: a DOM-free core, a Canvas renderer, a thin br
 
 *This image was produced by `npm run snapshot`: the DOM-free core builds a scene and a second, string-only renderer ([`src/render/svg-renderer.ts`](src/render/svg-renderer.ts)) turns it into SVG — no browser, no canvas. Data is synthetic.*
 
-- **Zero runtime dependencies** in `src/`. The library is one file: 58 kB minified, 20 kB gzipped (`dist/pulse-chart.min.js`).
+- **Zero runtime dependencies** in `src/`. The library is one file: 66 kB minified, 23 kB gzipped (`dist/pulse-chart.min.js`).
 - **Core without a browser.** `src/core` is type-checked without the DOM lib (`tsconfig.core.json`): using `document` there is a compile error.
 - **Live data done carefully.** History + ticks, duplicates, out-of-order and late ticks, holes, reconnects — each has one written rule and a test.
 - Why things are the way they are: [DECISIONS.md](DECISIONS.md). How it compares with six charting libraries and with TradingView, checked against primary sources with a protocol fixed in advance — including the claims of ours it refuted: [docs/research.md](docs/research.md). What the data vendor really sends: [docs/twelvedata-api.md](docs/twelvedata-api.md).
@@ -82,6 +82,8 @@ One line per feature: what it is and which pain it removes. The reasoning, limit
 | **Export and `describe()`** | Bars with derived columns as CSV/JSON for the visible range or everything; a compact JSON summary for an AI assistant or a log. | "Let me choose what to dump and analyse it in Excel / with AI" — in TradingView chart data export starts at the Plus plan. |
 | **Honest data states** | Missing intervals are marked with a count — muted "pending" for the few bars the vendor's history has not published yet, warning-coloured "missing" for real holes; bars built from ticks are flagged "live candle" until history confirms them; the demo shows feed state, the reason and the age of the last tick. | A chart that silently closes holes or hides a stale feed leads to wrong conclusions. |
 | **Series types and markers** (`setSeriesType`, `setMarkers`) | The main series as candles, a line or an area; bars carry markers — arrows, circles, squares, above / below / at a price, with a label and a hover text. | Added because of the research, not before it: the brief says "setting series", and in the sample of most-upvoted issues the closest peer's users ask for series markers more than for anything except panes (`docs/research.md` §5.3). |
+| **Indicators over the price** (`setIndicators`) | SMA, EMA and Bollinger Bands, computed by pure one-pass functions in the core and only when the displayed data changes. In replay they are computed from the revealed bars only — an average never sees the future. | The first thing a trader adds to a bare chart. *Limit:* overlays on the price scale only; oscillators (RSI, MACD) need a pane of their own, which we did not build. |
+| **Drawing tools** (`setDrawTool`) | A horizontal level (one click; draggable; shows how far the last price is from it), a trend segment and a zone rectangle, anchored to time and price. | "How far are we from that level now?" — answered by a number that moves while the level stays. *Limit:* trend lines and zones cannot be edited after drawing: delete and redraw. |
 | **Manual price scale** | Drag the price axis (mouse, pen or finger) or wheel over it; AUTO badge to go back. Auto-fit is the default. | Auto-scale that cannot be overridden hides context; a manual scale that cannot be reset hides the current price. |
 
 ## Integration in 20 lines
@@ -133,6 +135,8 @@ The chart follows its container through a `ResizeObserver`; there is nothing to 
 | `setTheme(partial)` / `setTitle(text)` | Colours (`DARK_THEME`, `LIGHT_THEME` are exported) and the legend title. |
 | `setSeriesType('candles' \| 'line' \| 'area')` | How the main series is drawn. Same data, same viewport, same layers; also the `seriesType` option. |
 | `setMarkers(list \| null)` / `addMarkers(list)` | Marks attached to bars by time: `{ time, position: 'above' \| 'below' \| 'price', price?, shape: 'arrowUp' \| 'arrowDown' \| 'circle' \| 'square', color?, text?, tooltip?, id? }`. Several on one bar stack; an existing `id` is replaced; the tooltip shows under the crosshair; hidden while in replay's future. |
+| `setIndicators([{ type: 'sma' \| 'ema', period, color? } \| { type: 'bollinger', period, multiplier?, color? }])` / `getIndicators()` | Overlays on the price scale. `[]` removes them; at most 12; invalid specs are dropped. `getIndicators()` returns label, colour and the values at the newest bar on screen. |
+| `setDrawTool('level' \| 'trend' \| 'zone' \| null)` / `getDrawings()` / `clearDrawings()` | Drawing tools. Level: one click places a horizontal price line, draggable when no tool is active, labelled with the live distance of the last price from it. Trend: a segment; zone: a rectangle (drag). Double-click removes a drawing. Kept across timeframe switches, dropped when the series is replaced. |
 | `setProfile(enabled)` | Time-at-price profile of the visible range: point of control and value area. |
 | `setHeat(points \| null, { label?, unit? })` / `addHeat(points)` | Layer of your own `(time, price, value)` points — liquidations, fills, signals. |
 | `setMeasureMode(enabled)` / `getMeasurements()` / `clearMeasurements()` | Pinned measurements (Δ price, Δ %, bars, time) anchored to time and price. Shift+drag measures at any time; double-click removes one. |
@@ -154,6 +158,7 @@ The chart follows its container through a `ResizeObserver`; there is nothing to 
 | `click` | same as `crosshair` | a click / tap on the plot that was not a drag |
 | `replay` | `{ time, playing, speed, done } \| null` | replay starts, advances, pauses or stops |
 | `measure` | `Measurement[]` | a measurement is pinned, removed or all are cleared |
+| `drawing` | `Drawing[]` | a drawing is added, moved, removed or all are cleared |
 
 Input: drag to pan, wheel or pinch to zoom around the pointer (touch pinch, trackpad pinch in Chromium/Firefox via Ctrl+wheel and in Safari via gesture events), double-click to reset, arrow keys / `+` / `-` / `Home` when focused; on touch a tap pins the crosshair. Drag the price axis (mouse, pen or finger) or wheel over it to stretch the price scale by hand; an AUTO badge (or a double-click on the axis) returns to auto-fit.
 
@@ -222,7 +227,7 @@ One vendor fact shaped these rules: Twelve Data's tick timestamps are rounded to
 
 | Part | Port effort | Why |
 |---|---|---|
-| `src/core/` (≈3,200 lines) | Transliterate to Dart 1:1. | Plain data and pure functions; no DOM, timers or network. The store is typed-array columns → `Float64List`. |
+| `src/core/` (≈3,600 lines) | Transliterate to Dart 1:1. | Plain data and pure functions; no DOM, timers or network. The store is typed-array columns → `Float64List`. |
 | Scene | Nothing to port — it is the contract. | A flat list of six commands in CSS pixels (below). |
 | `src/render/canvas-renderer.ts` (131 lines) | Rewrite as a `CustomPainter`. | One `switch` over the six commands: `drawRect`, `drawLine`, `TextPainter`, `drawPath`, `clipRect`, `restore`. |
 | `src/host/chart.ts` | Rewrite with `GestureDetector` / `Listener`. | It only translates gestures into model intents (`panBy`, `zoomAt`, `setCrosshair`) and schedules a repaint when the model is dirty. |
@@ -255,13 +260,13 @@ The demo can overlay liquidations on the heat layer. They are **events that alre
 ## Repository map
 
 ```
-src/core/      bar-store, chart-model, scales, scene, replay, profile, export, theme, time-format, types
+src/core/      bar-store, chart-model, scales, scene, replay, profile, indicators, export, theme, time-format, types
 src/render/    canvas-renderer, svg-renderer (headless)
 src/host/      chart (createChart)
 src/feed/      types (contract), proxy, mock, chaos, random
 server/        index (HTTP + WS relay), twelvedata (vendor adapter), liquidations (OKX)
 demo/          index.html + main.ts, harness.html + harness.ts
 examples/      vanilla.html, embedded.html
-tests/         core/, feed/, host/, render/ — 201 tests, node --test
+tests/         core/, feed/, host/, render/ — 235 tests, node --test (1 marked `todo`: an open finding of our own review, with the expected behaviour written down)
 docs/          twelvedata-api.md, liquidations.md   (in Russian: working notes of what was verified live)
 ```

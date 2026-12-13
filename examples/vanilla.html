@@ -18,6 +18,7 @@
   <header>
     <span id="note">Plain &lt;script&gt; tag, synthetic data, nothing else.</span>
     <button id="type" type="button" title="Candles, line or area: same data, same view">Candles</button>
+    <button id="tool" type="button" title="On: a click places a horizontal level. Off: drag a level to move it, double-click to remove it.">Level tool: on</button>
     <button id="create" type="button">Create</button>
     <button id="destroy" type="button">Destroy</button>
   </header>
@@ -27,7 +28,7 @@
   <script src="../dist/pulse-chart.iife.js"></script>
   <script>
     var chart = null, timer = null, price = 100;
-    var TYPES = ['candles', 'line', 'area'], type = 0;
+    var TYPES = ['candles', 'line', 'area'], type = 0, levelTool = true;
 
     function makeBars(count) {
       var bars = [], now = Math.floor(Date.now() / 60000) * 60;   // open time of the current minute, UTC seconds
@@ -46,6 +47,9 @@
       var bars = makeBars(500);
       chart.setData(bars);                                        // history
       chart.setSeriesType(TYPES[type]);
+      chart.setIndicators([{ type: 'ema', period: 20 }, { type: 'bollinger', period: 20 }]);   // overlays computed in the core
+      chart.setDrawTool(levelTool ? 'level' : null);              // one click on the chart places a price level;
+                                                                  // press "Level tool" to switch it off and drag the level
       var low = bars[420], high = bars[470];                      // markers are anchored to a time, not to pixels
       chart.setMarkers([
         { time: low.time, position: 'below', shape: 'arrowUp', text: 'Buy', tooltip: 'Bought at ' + low.close.toFixed(2) },
@@ -73,13 +77,21 @@
       sync();
     }
 
+    function toggleTool() {
+      levelTool = !levelTool;
+      if (chart) chart.setDrawTool(levelTool ? 'level' : null);
+      sync();
+    }
+
     function sync() {
+      document.getElementById('tool').textContent = 'Level tool: ' + (levelTool ? 'on' : 'off');
       document.getElementById('type').textContent = TYPES[type].charAt(0).toUpperCase() + TYPES[type].slice(1);
       document.getElementById('create').disabled = !!chart;
       document.getElementById('destroy').disabled = !chart;
     }
 
     document.getElementById('type').addEventListener('click', nextType);
+    document.getElementById('tool').addEventListener('click', toggleTool);
     document.getElementById('create').addEventListener('click', create);
     document.getElementById('destroy').addEventListener('click', destroy);
     if (new URLSearchParams(location.search).has('embed')) document.querySelector('header').style.display = 'none';
