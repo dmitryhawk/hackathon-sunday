@@ -160,6 +160,7 @@ async function backfill(gen: number): Promise<void> {
   }
   try {
     const bars = await feed.history({ symbol, timeframe, from, before: last + step, limit: Math.max(50, need) });
+    if (gen === generation && bars.length) chart.mergeData(bars, 'backfill');
     for (const c of chart.getCompare().series) {
       const tail = await feed.history({ symbol: c.id, timeframe, from, before: last + step, limit: Math.max(50, need) });
       if (gen === generation && tail.length) chart.mergeCompare(c.id, tail);
