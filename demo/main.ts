@@ -152,17 +152,19 @@ async function backfill(gen: number): Promise<void> {
     from = Math.min(from, gap.from - step);
     break;
   }
-  const need = Math.ceil((last - from) / step) + 2;
+  // Right after a reconnect no tick has arrived yet, so the hole is not in the store: look up to "now".
+  const end = Math.max(last, Math.floor(Date.now() / 1000 / step) * step);
+  const need = Math.ceil((end - from) / step) + 2;
   if (need > 5000) {
     // Away for longer than one request can cover: a fresh start is more honest than a patchwork.
     toast('Back after a long pause: reloading history');
     return void load();
   }
   try {
-    const bars = await feed.history({ symbol, timeframe, from, before: last + step, limit: Math.max(50, need) });
+    const bars = await feed.history({ symbol, timeframe, from, before: end + step, limit: Math.max(50, need) });
     if (gen === generation && bars.length) chart.mergeData(bars, 'backfill');
     for (const c of chart.getCompare().series) {
-      const tail = await feed.history({ symbol: c.id, timeframe, from, before: last + step, limit: Math.max(50, need) });
+      const tail = await feed.history({ symbol: c.id, timeframe, from, before: end + step, limit: Math.max(50, need) });
       if (gen === generation && tail.length) chart.mergeCompare(c.id, tail);
     }
   } catch {

@@ -1,0 +1,72 @@
+[
+  {
+    "package": "lightweight-charts",
+    "version": "5.4.0",
+    "file": "dist/lightweight-charts.standalone.production.js",
+    "note": "standalone production build",
+    "url": "https://unpkg.com/lightweight-charts@5.4.0/dist/lightweight-charts.standalone.production.js",
+    "bytes": 199981,
+    "gzipBytes": 63152
+  },
+  {
+    "package": "uplot",
+    "version": "1.6.32",
+    "file": "dist/uPlot.iife.min.js",
+    "note": "minified IIFE build",
+    "url": "https://unpkg.com/uplot@1.6.32/dist/uPlot.iife.min.js",
+    "bytes": 51081,
+    "gzipBytes": 22093
+  },
+  {
+    "package": "echarts",
+    "version": "6.1.0",
+    "file": "dist/echarts.min.js",
+    "note": "full minified build (all chart types)",
+    "url": "https://unpkg.com/echarts@6.1.0/dist/echarts.min.js",
+    "bytes": 1121883,
+    "gzipBytes": 370016
+  },
+  {
+    "package": "highcharts",
+    "version": "13.1.1",
+    "file": "highstock.js",
+    "note": "Highcharts Stock bundle (core + stock)",
+    "url": "https://unpkg.com/highcharts@13.1.1/highstock.js",
+    "bytes": 382139,
+    "gzipBytes": 136171
+  },
+  {
+    "package": "highcharts",
+    "version": "13.1.1",
+    "file": "highcharts.js",
+    "note": "Highcharts core only, for reference",
+    "url": "https://unpkg.com/highcharts@13.1.1/highcharts.js",
+    "bytes": 280199,
+    "gzipBytes": 102345
+  },
+  {
+    "package": "@amcharts/amcharts5",
+    "version": "5.25.1",
+    "file": "dist/index.js",
+    "note": "ES module entry (imports further chunks; NOT the whole library)",
+    "url": "https://unpkg.com/@amcharts/amcharts5@5.25.1/dist/index.js",
+    "bytes": 517717,
+    "gzipBytes": 149034
+  },
+  {
+    "package": "d3",
+    "version": "7.9.2",
+    "file": "dist/d3.min.js",
+    "note": "full minified bundle (toolkit, not a chart)",
+    "url": "https://unpkg.com/d3@7.9.2/dist/d3.min.js",
+    "bytes": 280622,
+    "gzipBytes": 93722
+  },
+  {
+    "package": "pulse-chart (this repo)",
+    "file": "dist/pulse-chart.min.js",
+    "note": "candles + all features described in DECISIONS.md",
+    "bytes": 54886,
+    "gzipBytes": 19384
+  }
+]

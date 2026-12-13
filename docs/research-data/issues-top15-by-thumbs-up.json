@@ -1,0 +1,1142 @@
+[
+  {
+    "repo": "tradingview/lightweight-charts",
+    "url": "https://api.github.com/search/issues?q=repo%3Atradingview%2Flightweight-charts%20is%3Aissue&sort=reactions-%2B1&order=desc&per_page=15",
+    "fetchedAt": "2026-12-13T11:36:32.903Z",
+    "totalIssues": 1195,
+    "items": [
+      {
+        "number": 50,
+        "title": "Multiple panes support",
+        "state": "closed",
+        "thumbsUp": 52,
+        "comments": 160,
+        "created": "2019-06-11",
+        "url": "https://github.com/tradingview/lightweight-charts/issues/50",
+        "labels": [
+          "enhancement",
+          "need proposal"
+        ]
+      },
+      {
+        "number": 127,
+        "title": "Markers series",
+        "state": "closed",
+        "thumbsUp": 26,
+        "comments": 24,
+        "created": "2019-07-17",
+        "url": "https://github.com/tradingview/lightweight-charts/issues/127",
+        "labels": [
+          "enhancement",
+          "need proposal",
+          "plugin"
+        ]
+      },
+      {
+        "number": 438,
+        "title": "Setting the crosshair programmatically",
+        "state": "closed",
+        "thumbsUp": 23,
+        "comments": 50,
+        "created": "2020-05-15",
+        "url": "https://github.com/tradingview/lightweight-charts/issues/438",
+        "labels": [
+          "enhancement",
+          "need more feedback"
+        ]
+      },
+      {
+        "number": 1086,
+        "title": "Add the ability to drag custom price line and change its price",
+        "state": "closed",
+        "thumbsUp": 22,
+        "comments": 19,
+        "created": "2022-05-31",
+        "url": "https://github.com/tradingview/lightweight-charts/issues/1086",
+        "labels": [
+          "enhancement",
+          "plugin"
+        ]
+      },
+      {
+        "number": 694,
+        "title": "Adding support for images as markers",
+        "state": "closed",
+        "thumbsUp": 18,
+        "comments": 9,
+        "created": "2021-02-04",
+        "url": "https://github.com/tradingview/lightweight-charts/issues/694",
+        "labels": [
+          "enhancement",
+          "need more feedback",
+          "plugin"
+        ]
+      },
+      {
+        "number": 567,
+        "title": "How to add buffer animation to price jump",
+        "state": "closed",
+        "thumbsUp": 17,
+        "comments": 9,
+        "created": "2020-09-10",
+        "url": "https://github.com/tradingview/lightweight-charts/issues/567",
+        "labels": [
+          "enhancement"
+        ]
+      },
+      {
+        "number": 24,
+        "title": "Series-based markers",
+        "state": "closed",
+        "thumbsUp": 16,
+        "comments": 34,
+        "created": "2019-06-03",
+        "url": "https://github.com/tradingview/lightweight-charts/issues/24",
+        "labels": [
+          "enhancement"
+        ]
+      },
+      {
+        "number": 1583,
+        "title": "series marker tooltip on hover for additional details on trade/event",
+        "state": "open",
+        "thumbsUp": 13,
+        "comments": 0,
+        "created": "2024-05-08",
+        "url": "https://github.com/tradingview/lightweight-charts/issues/1583",
+        "labels": []
+      },
+      {
+        "number": 944,
+        "title": "Refactor hovering/hit test system API",
+        "state": "open",
+        "thumbsUp": 11,
+        "comments": 10,
+        "created": "2021-12-17",
+        "url": "https://github.com/tradingview/lightweight-charts/issues/944",
+        "labels": [
+          "enhancement",
+          "breaking change",
+          "need more feedback"
+        ]
+      },
+      {
+        "number": 195,
+        "title": "Custom color for items of candlestick and line series",
+        "state": "closed",
+        "thumbsUp": 8,
+        "comments": 25,
+        "created": "2019-09-06",
+        "url": "https://github.com/tradingview/lightweight-charts/issues/195",
+        "labels": [
+          "enhancement"
+        ]
+      },
+      {
+        "number": 185,
+        "title": "Support for gradient color for line and area series",
+        "state": "closed",
+        "thumbsUp": 7,
+        "comments": 3,
+        "created": "2019-08-22",
+        "url": "https://github.com/tradingview/lightweight-charts/issues/185",
+        "labels": [
+          "enhancement",
+          "need proposal",
+          "need more feedback",
+          "plugin"
+        ]
+      },
+      {
+        "number": 298,
+        "title": "Implementing a market depth chart",
+        "state": "closed",
+        "thumbsUp": 7,
+        "comments": 11,
+        "created": "2020-01-07",
+        "url": "https://github.com/tradingview/lightweight-charts/issues/298",
+        "labels": [
+          "out of scope"
+        ]
+      },
+      {
+        "number": 1237,
+        "title": "Price scale zoom via mouse wheel when hovering over price.",
+        "state": "open",
+        "thumbsUp": 7,
+        "comments": 1,
+        "created": "2023-01-11",
+        "url": "https://github.com/tradingview/lightweight-charts/issues/1237",
+        "labels": [
+          "enhancement",
+          "needs investigation"
+        ]
+      },
+      {
+        "number": 278,
+        "title": "Update createPriceLine Option to allow for HTML markers ",
+        "state": "closed",
+        "thumbsUp": 6,
+        "comments": 17,
+        "created": "2019-12-09",
+        "url": "https://github.com/tradingview/lightweight-charts/issues/278",
+        "labels": [
+          "enhancement",
+          "need proposal",
+          "proposal",
+          "plugin"
+        ]
+      },
+      {
+        "number": 218,
+        "title": "Add option to fix right edge",
+        "state": "closed",
+        "thumbsUp": 6,
+        "comments": 5,
+        "created": "2019-09-19",
+        "url": "https://github.com/tradingview/lightweight-charts/issues/218",
+        "labels": [
+          "enhancement",
+          "good first issue"
+        ]
+      }
+    ]
+  },
+  {
+    "repo": "leeoniya/uPlot",
+    "url": "https://api.github.com/search/issues?q=repo%3Aleeoniya%2FuPlot%20is%3Aissue&sort=reactions-%2B1&order=desc&per_page=15",
+    "fetchedAt": "2026-12-13T11:36:40.585Z",
+    "totalIssues": 989,
+    "items": [
+      {
+        "number": 276,
+        "title": "❤️ Sponsorship or dontations?",
+        "state": "closed",
+        "thumbsUp": 10,
+        "comments": 7,
+        "created": "2020-07-20",
+        "url": "https://github.com/leeoniya/uPlot/issues/276",
+        "labels": []
+      },
+      {
+        "number": 272,
+        "title": "⚠️ className updates in v1.1 will break custom styles (and perhaps plugins)",
+        "state": "closed",
+        "thumbsUp": 5,
+        "comments": 2,
+        "created": "2020-07-11",
+        "url": "https://github.com/leeoniya/uPlot/issues/272",
+        "labels": []
+      },
+      {
+        "number": 620,
+        "title": "Chrome crash on scale range [1, 1]",
+        "state": "closed",
+        "thumbsUp": 5,
+        "comments": 9,
+        "created": "2021-11-16",
+        "url": "https://github.com/leeoniya/uPlot/issues/620",
+        "labels": []
+      },
+      {
+        "number": 107,
+        "title": "scatter plots",
+        "state": "open",
+        "thumbsUp": 4,
+        "comments": 21,
+        "created": "2020-01-28",
+        "url": "https://github.com/leeoniya/uPlot/issues/107",
+        "labels": [
+          "feature"
+        ]
+      },
+      {
+        "number": 388,
+        "title": "Release Notes",
+        "state": "closed",
+        "thumbsUp": 3,
+        "comments": 9,
+        "created": "2020-12-02",
+        "url": "https://github.com/leeoniya/uPlot/issues/388",
+        "labels": []
+      },
+      {
+        "number": 836,
+        "title": "Q: Guidelines for mutating uplot instance vs destroying & recreating a new one",
+        "state": "closed",
+        "thumbsUp": 3,
+        "comments": 4,
+        "created": "2023-06-03",
+        "url": "https://github.com/leeoniya/uPlot/issues/836",
+        "labels": [
+          "question"
+        ]
+      },
+      {
+        "number": 851,
+        "title": "Handle grouped bars in react",
+        "state": "closed",
+        "thumbsUp": 3,
+        "comments": 8,
+        "created": "2023-07-02",
+        "url": "https://github.com/leeoniya/uPlot/issues/851",
+        "labels": [
+          "question"
+        ]
+      },
+      {
+        "number": 34,
+        "title": "NPM package",
+        "state": "closed",
+        "thumbsUp": 2,
+        "comments": 5,
+        "created": "2019-10-27",
+        "url": "https://github.com/leeoniya/uPlot/issues/34",
+        "labels": []
+      },
+      {
+        "number": 62,
+        "title": "implement .addData() API",
+        "state": "open",
+        "thumbsUp": 2,
+        "comments": 2,
+        "created": "2019-12-04",
+        "url": "https://github.com/leeoniya/uPlot/issues/62",
+        "labels": [
+          "perf",
+          "enhancement"
+        ]
+      },
+      {
+        "number": 29,
+        "title": "log scales",
+        "state": "closed",
+        "thumbsUp": 2,
+        "comments": 9,
+        "created": "2019-10-24",
+        "url": "https://github.com/leeoniya/uPlot/issues/29",
+        "labels": [
+          "feature"
+        ]
+      },
+      {
+        "number": 470,
+        "title": "Change cursor options during runtime",
+        "state": "closed",
+        "thumbsUp": 2,
+        "comments": 3,
+        "created": "2021-03-15",
+        "url": "https://github.com/leeoniya/uPlot/issues/470",
+        "labels": [
+          "question"
+        ]
+      },
+      {
+        "number": 181,
+        "title": "Better ranger demo",
+        "state": "closed",
+        "thumbsUp": 2,
+        "comments": 2,
+        "created": "2020-04-21",
+        "url": "https://github.com/leeoniya/uPlot/issues/181",
+        "labels": []
+      },
+      {
+        "number": 261,
+        "title": "How to Not Display \"Off-Hours\" in plot",
+        "state": "closed",
+        "thumbsUp": 2,
+        "comments": 4,
+        "created": "2020-06-18",
+        "url": "https://github.com/leeoniya/uPlot/issues/261",
+        "labels": [
+          "question"
+        ]
+      },
+      {
+        "number": 415,
+        "title": "benchmarks 2020-12-25",
+        "state": "closed",
+        "thumbsUp": 2,
+        "comments": 11,
+        "created": "2020-12-26",
+        "url": "https://github.com/leeoniya/uPlot/issues/415",
+        "labels": [
+          "perf",
+          "discussion"
+        ]
+      },
+      {
+        "number": 849,
+        "title": "logAxisSplits doesn't terminate with scale agnostic `wheelZoomPlugin` plugin",
+        "state": "open",
+        "thumbsUp": 2,
+        "comments": 0,
+        "created": "2023-06-20",
+        "url": "https://github.com/leeoniya/uPlot/issues/849",
+        "labels": []
+      }
+    ]
+  },
+  {
+    "repo": "apache/echarts",
+    "url": "https://api.github.com/search/issues?q=repo%3Aapache%2Fecharts%20is%3Aissue&sort=reactions-%2B1&order=desc&per_page=15",
+    "fetchedAt": "2026-12-13T11:36:48.195Z",
+    "totalIssues": 19424,
+    "items": [
+      {
+        "number": 14453,
+        "title": "Possibility to set specific timezone for time axis",
+        "state": "open",
+        "thumbsUp": 53,
+        "comments": 27,
+        "created": "2021-03-11",
+        "url": "https://github.com/apache/echarts/issues/14453",
+        "labels": [
+          "new-feature",
+          "en",
+          "topic: axis-time"
+        ]
+      },
+      {
+        "number": 9220,
+        "title": "Echart have no presentation options for null values in trends or line charts",
+        "state": "open",
+        "thumbsUp": 48,
+        "comments": 22,
+        "created": "2018-10-12",
+        "url": "https://github.com/apache/echarts/issues/9220",
+        "labels": [
+          "new-feature",
+          "priority: high"
+        ]
+      },
+      {
+        "number": 14277,
+        "title": "Export types for formatter callback params",
+        "state": "open",
+        "thumbsUp": 41,
+        "comments": 7,
+        "created": "2021-02-17",
+        "url": "https://github.com/apache/echarts/issues/14277",
+        "labels": [
+          "new-feature",
+          "typescript"
+        ]
+      },
+      {
+        "number": 20728,
+        "title": "[Bug] Documentation Website Not Loading",
+        "state": "closed",
+        "thumbsUp": 38,
+        "comments": 27,
+        "created": "2025-02-01",
+        "url": "https://github.com/apache/echarts/issues/20728",
+        "labels": [
+          "en",
+          "website"
+        ]
+      },
+      {
+        "number": 18255,
+        "title": "[Bug] [Violation] Added non-passive event listener to a scroll-blocking 'mousewheel' event. Consider marking event handler as 'passive' to make the page more responsive.",
+        "state": "open",
+        "thumbsUp": 36,
+        "comments": 39,
+        "created": "2023-02-09",
+        "url": "https://github.com/apache/echarts/issues/18255",
+        "labels": [
+          "en",
+          "topic: event",
+          "not-a-bug",
+          "discussion-required"
+        ]
+      },
+      {
+        "number": 15585,
+        "title": "[Feature] Show/hide Series",
+        "state": "open",
+        "thumbsUp": 31,
+        "comments": 33,
+        "created": "2021-08-23",
+        "url": "https://github.com/apache/echarts/issues/15585",
+        "labels": [
+          "new-feature",
+          "en"
+        ]
+      },
+      {
+        "number": 14252,
+        "title": "Prevent overlap of grid and legend",
+        "state": "open",
+        "thumbsUp": 31,
+        "comments": 15,
+        "created": "2021-02-08",
+        "url": "https://github.com/apache/echarts/issues/14252",
+        "labels": [
+          "bug",
+          "pending",
+          "missing-demo",
+          "waiting-for: author"
+        ]
+      },
+      {
+        "number": 11865,
+        "title": "Add an event to tell when an axis pointer has changed on a line chart",
+        "state": "open",
+        "thumbsUp": 28,
+        "comments": 20,
+        "created": "2019-12-18",
+        "url": "https://github.com/apache/echarts/issues/11865",
+        "labels": [
+          "new-feature",
+          "en",
+          "topic: event"
+        ]
+      },
+      {
+        "number": 7451,
+        "title": "Switching Language?",
+        "state": "closed",
+        "thumbsUp": 27,
+        "comments": 10,
+        "created": "2018-01-09",
+        "url": "https://github.com/apache/echarts/issues/7451",
+        "labels": [
+          "new-feature",
+          "priority: high",
+          "resolved"
+        ]
+      },
+      {
+        "number": 16154,
+        "title": "[Feature] Align multiple Y Axis 0 line",
+        "state": "open",
+        "thumbsUp": 27,
+        "comments": 15,
+        "created": "2021-12-01",
+        "url": "https://github.com/apache/echarts/issues/16154",
+        "labels": [
+          "new-feature",
+          "en"
+        ]
+      },
+      {
+        "number": 6202,
+        "title": "Problems when updating chart through echartsInstance.setOption()",
+        "state": "open",
+        "thumbsUp": 26,
+        "comments": 65,
+        "created": "2017-07-13",
+        "url": "https://github.com/apache/echarts/issues/6202",
+        "labels": [
+          "bug",
+          "pending",
+          "priority: high"
+        ]
+      },
+      {
+        "number": 8239,
+        "title": "Webpack tree shaking not working too well on echarts",
+        "state": "closed",
+        "thumbsUp": 24,
+        "comments": 4,
+        "created": "2018-04-27",
+        "url": "https://github.com/apache/echarts/issues/8239",
+        "labels": [
+          "stale"
+        ]
+      },
+      {
+        "number": 10233,
+        "title": "Draw series combination of solid and dashed line",
+        "state": "open",
+        "thumbsUp": 23,
+        "comments": 17,
+        "created": "2019-04-08",
+        "url": "https://github.com/apache/echarts/issues/10233",
+        "labels": [
+          "new-feature",
+          "en",
+          "topic: line"
+        ]
+      },
+      {
+        "number": 10082,
+        "title": "Linechart zoom shows wrong preview",
+        "state": "open",
+        "thumbsUp": 22,
+        "comments": 6,
+        "created": "2019-03-11",
+        "url": "https://github.com/apache/echarts/issues/10082",
+        "labels": [
+          "enhancement",
+          "en"
+        ]
+      },
+      {
+        "number": 18198,
+        "title": "[Feature] Change theme / dark mode dynamically.",
+        "state": "closed",
+        "thumbsUp": 22,
+        "comments": 9,
+        "created": "2023-01-20",
+        "url": "https://github.com/apache/echarts/issues/18198",
+        "labels": [
+          "new-feature",
+          "pending",
+          "en"
+        ]
+      }
+    ]
+  },
+  {
+    "repo": "highcharts/highcharts",
+    "url": "https://api.github.com/search/issues?q=repo%3Ahighcharts%2Fhighcharts%20is%3Aissue&sort=reactions-%2B1&order=desc&per_page=15",
+    "fetchedAt": "2026-12-13T11:36:55.831Z",
+    "totalIssues": 16205,
+    "items": [
+      {
+        "number": 15553,
+        "title": "Highcharts in Blazor",
+        "state": "closed",
+        "thumbsUp": 94,
+        "comments": 37,
+        "created": "2021-04-21",
+        "url": "https://github.com/highcharts/highcharts/issues/15553",
+        "labels": [
+          "Type: Feature Request"
+        ]
+      },
+      {
+        "number": 14183,
+        "title": "ECMAScript Modules for Highcharts",
+        "state": "closed",
+        "thumbsUp": 57,
+        "comments": 23,
+        "created": "2020-09-07",
+        "url": "https://github.com/highcharts/highcharts/issues/14183",
+        "labels": [
+          "Type: Feature Request"
+        ]
+      },
+      {
+        "number": 8667,
+        "title": "Modulize Highchart? Tree shaking capability.",
+        "state": "closed",
+        "thumbsUp": 47,
+        "comments": 22,
+        "created": "2018-07-24",
+        "url": "https://github.com/highcharts/highcharts/issues/8667",
+        "labels": [
+          "Type: Enhancement",
+          "Product: TypeScript"
+        ]
+      },
+      {
+        "number": 20204,
+        "title": "Dashboard Export to image / pdf",
+        "state": "open",
+        "thumbsUp": 34,
+        "comments": 1,
+        "created": "2023-11-27",
+        "url": "https://github.com/highcharts/highcharts/issues/20204",
+        "labels": [
+          "Type: Feature Request",
+          "Product: Highcharts Dashboards"
+        ]
+      },
+      {
+        "number": 22712,
+        "title": "Sankey Diagram Feature Request Nodes/Link Highlighting & Data Distribution",
+        "state": "open",
+        "thumbsUp": 27,
+        "comments": 4,
+        "created": "2025-02-25",
+        "url": "https://github.com/highcharts/highcharts/issues/22712",
+        "labels": [
+          "Product: Highcharts",
+          "Type: Feature Request",
+          "Status: Has workaround"
+        ]
+      },
+      {
+        "number": 4876,
+        "title": "Typescript .d.ts",
+        "state": "closed",
+        "thumbsUp": 26,
+        "comments": 47,
+        "created": "2015-12-23",
+        "url": "https://github.com/highcharts/highcharts/issues/4876",
+        "labels": [
+          "Type: Enhancement",
+          "Priority: High",
+          "Product: Docs"
+        ]
+      },
+      {
+        "number": 13998,
+        "title": "Highcharts for flutter",
+        "state": "closed",
+        "thumbsUp": 26,
+        "comments": 15,
+        "created": "2020-08-05",
+        "url": "https://github.com/highcharts/highcharts/issues/13998",
+        "labels": [
+          "Type: Feature Request"
+        ]
+      },
+      {
+        "number": 21720,
+        "title": "extend functionality of tooltip.nullFormat to properly display tooltip for null points",
+        "state": "closed",
+        "thumbsUp": 25,
+        "comments": 11,
+        "created": "2024-08-27",
+        "url": "https://github.com/highcharts/highcharts/issues/21720",
+        "labels": [
+          "Product: Highcharts",
+          "Type: Feature Request"
+        ]
+      },
+      {
+        "number": 5168,
+        "title": "timezone options per chart rather than global",
+        "state": "closed",
+        "thumbsUp": 24,
+        "comments": 22,
+        "created": "2016-03-31",
+        "url": "https://github.com/highcharts/highcharts/issues/5168",
+        "labels": [
+          "Type: Enhancement"
+        ]
+      },
+      {
+        "number": 15643,
+        "title": "support scroll-bar in legend ",
+        "state": "closed",
+        "thumbsUp": 24,
+        "comments": 9,
+        "created": "2021-05-04",
+        "url": "https://github.com/highcharts/highcharts/issues/15643",
+        "labels": [
+          "Type: Feature Request"
+        ]
+      },
+      {
+        "number": 6427,
+        "title": "Flex container doesn't resize charts properly, if you have several charts inside one flex container.",
+        "state": "closed",
+        "thumbsUp": 23,
+        "comments": 28,
+        "created": "2017-03-02",
+        "url": "https://github.com/highcharts/highcharts/issues/6427",
+        "labels": [
+          "Type: Undecided"
+        ]
+      },
+      {
+        "number": 11794,
+        "title": "lineWidth has no effect when boost is enabled for line series",
+        "state": "closed",
+        "thumbsUp": 22,
+        "comments": 15,
+        "created": "2019-08-28",
+        "url": "https://github.com/highcharts/highcharts/issues/11794",
+        "labels": [
+          "Type: Enhancement",
+          "Product: Highcharts"
+        ]
+      },
+      {
+        "number": 10087,
+        "title": "exception \"Highcharts error #16\" is thrown when library is loaded as npm package if window.Highcharts is already occupied",
+        "state": "closed",
+        "thumbsUp": 19,
+        "comments": 8,
+        "created": "2019-02-07",
+        "url": "https://github.com/highcharts/highcharts/issues/10087",
+        "labels": [
+          "Type: Enhancement"
+        ]
+      },
+      {
+        "number": 17653,
+        "title": "Render chart to OffscreenCanvas in Worker thread when using Boost",
+        "state": "closed",
+        "thumbsUp": 19,
+        "comments": 8,
+        "created": "2022-08-25",
+        "url": "https://github.com/highcharts/highcharts/issues/17653",
+        "labels": [
+          "Type: Feature Request",
+          "Status: Stale"
+        ]
+      },
+      {
+        "number": 10463,
+        "title": "7.1.0 Build Errors",
+        "state": "closed",
+        "thumbsUp": 18,
+        "comments": 8,
+        "created": "2019-04-01",
+        "url": "https://github.com/highcharts/highcharts/issues/10463",
+        "labels": [
+          "Type: Bug",
+          "Priority: High",
+          "Product: TypeScript",
+          "Status: Has workaround"
+        ]
+      }
+    ]
+  },
+  {
+    "repo": "amcharts/amcharts5",
+    "url": "https://api.github.com/search/issues?q=repo%3Aamcharts%2Famcharts5%20is%3Aissue&sort=reactions-%2B1&order=desc&per_page=15",
+    "fetchedAt": "2026-12-13T11:37:03.638Z",
+    "totalIssues": 2034,
+    "items": [
+      {
+        "number": 1507,
+        "title": "Making pdfmake.js optional",
+        "state": "closed",
+        "thumbsUp": 7,
+        "comments": 4,
+        "created": "2024-05-06",
+        "url": "https://github.com/amcharts/amcharts5/issues/1507",
+        "labels": [
+          "question",
+          "stale"
+        ]
+      },
+      {
+        "number": 2036,
+        "title": "pdfmake dependency brings deprecated jpeg-exif package transitively",
+        "state": "closed",
+        "thumbsUp": 5,
+        "comments": 4,
+        "created": "2026-04-15",
+        "url": "https://github.com/amcharts/amcharts5/issues/2036",
+        "labels": [
+          "enhancement"
+        ]
+      },
+      {
+        "number": 35,
+        "title": "Tooltip HTML",
+        "state": "closed",
+        "thumbsUp": 3,
+        "comments": 11,
+        "created": "2021-10-06",
+        "url": "https://github.com/amcharts/amcharts5/issues/35",
+        "labels": [
+          "enhancement"
+        ]
+      },
+      {
+        "number": 1485,
+        "title": "Charts are not properly resized when using angular framework",
+        "state": "closed",
+        "thumbsUp": 3,
+        "comments": 2,
+        "created": "2024-04-24",
+        "url": "https://github.com/amcharts/amcharts5/issues/1485",
+        "labels": [
+          "question"
+        ]
+      },
+      {
+        "number": 1986,
+        "title": "High severity vulnerabilities",
+        "state": "closed",
+        "thumbsUp": 3,
+        "comments": 4,
+        "created": "2025-10-08",
+        "url": "https://github.com/amcharts/amcharts5/issues/1986",
+        "labels": []
+      },
+      {
+        "number": 350,
+        "title": "Chart jumps when created",
+        "state": "closed",
+        "thumbsUp": 3,
+        "comments": 2,
+        "created": "2022-03-24",
+        "url": "https://github.com/amcharts/amcharts5/issues/350",
+        "labels": [
+          "question",
+          "stale"
+        ]
+      },
+      {
+        "number": 175,
+        "title": "Show Chart as SVG - Like amcharts4",
+        "state": "closed",
+        "thumbsUp": 2,
+        "comments": 1,
+        "created": "2021-12-28",
+        "url": "https://github.com/amcharts/amcharts5/issues/175",
+        "labels": [
+          "enhancement",
+          "wontfix"
+        ]
+      },
+      {
+        "number": 748,
+        "title": "Missing support for Slovak (sk) locale",
+        "state": "closed",
+        "thumbsUp": 2,
+        "comments": 2,
+        "created": "2023-01-04",
+        "url": "https://github.com/amcharts/amcharts5/issues/748",
+        "labels": [
+          "enhancement"
+        ]
+      },
+      {
+        "number": 1265,
+        "title": "Add support as ECMAScript module (e.g add `type: module` to `package.json`; `.js` file extension to relative imports)",
+        "state": "open",
+        "thumbsUp": 2,
+        "comments": 4,
+        "created": "2024-01-03",
+        "url": "https://github.com/amcharts/amcharts5/issues/1265",
+        "labels": [
+          "enhancement"
+        ]
+      },
+      {
+        "number": 1605,
+        "title": "charts printed using am5 library appear blurry in the PDF ",
+        "state": "closed",
+        "thumbsUp": 2,
+        "comments": 17,
+        "created": "2024-07-08",
+        "url": "https://github.com/amcharts/amcharts5/issues/1605",
+        "labels": [
+          "enhancement"
+        ]
+      },
+      {
+        "number": 1748,
+        "title": "Aligning AmCharts5 XY Two-Way Chart to Match AmCharts4 Design: Data, Colors, and Axis Adjustments",
+        "state": "closed",
+        "thumbsUp": 2,
+        "comments": 11,
+        "created": "2024-10-03",
+        "url": "https://github.com/amcharts/amcharts5/issues/1748",
+        "labels": [
+          "question",
+          "stale"
+        ]
+      },
+      {
+        "number": 31,
+        "title": "Add data dynamically to Forced Directed Tree",
+        "state": "closed",
+        "thumbsUp": 1,
+        "comments": 2,
+        "created": "2021-10-05",
+        "url": "https://github.com/amcharts/amcharts5/issues/31",
+        "labels": [
+          "enhancement"
+        ]
+      },
+      {
+        "number": 187,
+        "title": "Export not working",
+        "state": "closed",
+        "thumbsUp": 1,
+        "comments": 5,
+        "created": "2022-01-05",
+        "url": "https://github.com/amcharts/amcharts5/issues/187",
+        "labels": [
+          "question"
+        ]
+      },
+      {
+        "number": 227,
+        "title": "Many settings interfaces are exposed only from internals",
+        "state": "closed",
+        "thumbsUp": 1,
+        "comments": 3,
+        "created": "2022-01-21",
+        "url": "https://github.com/amcharts/amcharts5/issues/227",
+        "labels": [
+          "enhancement"
+        ]
+      },
+      {
+        "number": 253,
+        "title": "How to create a dynamic maxWidth for xy chart column labels",
+        "state": "closed",
+        "thumbsUp": 1,
+        "comments": 9,
+        "created": "2022-01-31",
+        "url": "https://github.com/amcharts/amcharts5/issues/253",
+        "labels": [
+          "question",
+          "stale"
+        ]
+      }
+    ]
+  },
+  {
+    "repo": "d3/d3",
+    "url": "https://api.github.com/search/issues?q=repo%3Ad3%2Fd3%20is%3Aissue&sort=reactions-%2B1&order=desc&per_page=15",
+    "fetchedAt": "2026-12-13T11:37:11.228Z",
+    "totalIssues": 2248,
+    "items": [
+      {
+        "number": 3469,
+        "title": "D3 packages are incompatible with Node projects that use `\"type\": \"module\"`",
+        "state": "closed",
+        "thumbsUp": 58,
+        "comments": 28,
+        "created": "2021-02-16",
+        "url": "https://github.com/d3/d3/issues/3469",
+        "labels": []
+      },
+      {
+        "number": 3116,
+        "title": "create-d3-module",
+        "state": "closed",
+        "thumbsUp": 37,
+        "comments": 14,
+        "created": "2017-07-09",
+        "url": "https://github.com/d3/d3/issues/3116",
+        "labels": []
+      },
+      {
+        "number": 3333,
+        "title": "6.0",
+        "state": "closed",
+        "thumbsUp": 32,
+        "comments": 11,
+        "created": "2019-07-30",
+        "url": "https://github.com/d3/d3/issues/3333",
+        "labels": []
+      },
+      {
+        "number": 2461,
+        "title": "D3 4.0.",
+        "state": "closed",
+        "thumbsUp": 26,
+        "comments": 14,
+        "created": "2015-06-05",
+        "url": "https://github.com/d3/d3/issues/2461",
+        "labels": []
+      },
+      {
+        "number": 3131,
+        "title": "Add sideEffects: false to package.json. ",
+        "state": "closed",
+        "thumbsUp": 14,
+        "comments": 35,
+        "created": "2017-08-08",
+        "url": "https://github.com/d3/d3/issues/3131",
+        "labels": []
+      },
+      {
+        "number": 2241,
+        "title": "d3.format() for number abbreviations (similar to SI-prefix)",
+        "state": "closed",
+        "thumbsUp": 12,
+        "comments": 6,
+        "created": "2015-02-18",
+        "url": "https://github.com/d3/d3/issues/2241",
+        "labels": []
+      },
+      {
+        "number": 1642,
+        "title": "Text-wrapping routine.",
+        "state": "closed",
+        "thumbsUp": 10,
+        "comments": 30,
+        "created": "2013-11-20",
+        "url": "https://github.com/d3/d3/issues/1642",
+        "labels": []
+      },
+      {
+        "number": 3452,
+        "title": "Add version info to API reference.",
+        "state": "closed",
+        "thumbsUp": 7,
+        "comments": 13,
+        "created": "2020-11-13",
+        "url": "https://github.com/d3/d3/issues/3452",
+        "labels": []
+      },
+      {
+        "number": 3791,
+        "title": "Adopt a monorepo",
+        "state": "closed",
+        "thumbsUp": 7,
+        "comments": 1,
+        "created": "2023-10-29",
+        "url": "https://github.com/d3/d3/issues/3791",
+        "labels": []
+      },
+      {
+        "number": 349,
+        "title": "Graphviz (Sugiyama) layout.",
+        "state": "closed",
+        "thumbsUp": 5,
+        "comments": 50,
+        "created": "2011-10-22",
+        "url": "https://github.com/d3/d3/issues/349",
+        "labels": []
+      },
+      {
+        "number": 3140,
+        "title": "child_process and fs module error in D3 latest version.",
+        "state": "closed",
+        "thumbsUp": 5,
+        "comments": 1,
+        "created": "2017-09-06",
+        "url": "https://github.com/d3/d3/issues/3140",
+        "labels": []
+      },
+      {
+        "number": 2793,
+        "title": "4.0 `attr` not support object as parameter",
+        "state": "closed",
+        "thumbsUp": 5,
+        "comments": 9,
+        "created": "2016-04-13",
+        "url": "https://github.com/d3/d3/issues/2793",
+        "labels": []
+      },
+      {
+        "number": 3435,
+        "title": "Replace var with let or const as appropriate.",
+        "state": "closed",
+        "thumbsUp": 5,
+        "comments": 21,
+        "created": "2020-06-15",
+        "url": "https://github.com/d3/d3/issues/3435",
+        "labels": []
+      },
+      {
+        "number": 3027,
+        "title": "Finding examples for D3 v4 is difficult",
+        "state": "closed",
+        "thumbsUp": 4,
+        "comments": 5,
+        "created": "2016-11-29",
+        "url": "https://github.com/d3/d3/issues/3027",
+        "labels": []
+      },
+      {
+        "number": 3392,
+        "title": "Issue Queue Spamming",
+        "state": "closed",
+        "thumbsUp": 4,
+        "comments": 4,
+        "created": "2020-02-19",
+        "url": "https://github.com/d3/d3/issues/3392",
+        "labels": []
+      }
+    ]
+  }
+]

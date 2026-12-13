@@ -1,0 +1,129 @@
+[
+  {
+    "package": "lightweight-charts",
+    "version": "5.4.0",
+    "license": "Apache-2.0",
+    "unpackedSize": 3150174,
+    "dependencies": [
+      "fancy-canvas"
+    ],
+    "declaredBrowserFile": "dist/lightweight-charts.production.mjs",
+    "measuredFile": "https://unpkg.com/lightweight-charts@5.4.0/dist/lightweight-charts.production.mjs",
+    "bytes": 191298,
+    "gzipBytes": 61435
+  },
+  {
+    "package": "uplot",
+    "version": "1.6.32",
+    "license": "MIT",
+    "unpackedSize": 545468,
+    "dependencies": [],
+    "declaredBrowserFile": "./dist/uPlot.cjs.js",
+    "measuredFile": "https://unpkg.com/uplot@1.6.32/dist/uPlot.cjs.js",
+    "bytes": 145433,
+    "gzipBytes": 41916
+  },
+  {
+    "package": "echarts",
+    "version": "6.1.0",
+    "license": "Apache-2.0",
+    "unpackedSize": 60297703,
+    "dependencies": [
+      "tslib",
+      "zrender"
+    ],
+    "declaredBrowserFile": "dist/echarts.min.js",
+    "measuredFile": "https://unpkg.com/echarts@6.1.0/dist/echarts.min.js",
+    "bytes": 1121883,
+    "gzipBytes": 370016
+  },
+  {
+    "package": "highcharts",
+    "version": "13.1.1",
+    "license": "https://www.highcharts.com/license",
+    "unpackedSize": 72735373,
+    "dependencies": [],
+    "declaredBrowserFile": "highcharts.js",
+    "measuredFile": "https://unpkg.com/highcharts@13.1.1/highcharts.js",
+    "bytes": 280199,
+    "gzipBytes": 102345
+  },
+  {
+    "package": "@amcharts/amcharts5",
+    "version": "5.25.1",
+    "license": "SEE LICENSE IN LICENSE",
+    "unpackedSize": 39792263,
+    "dependencies": [
+      "tslib",
+      "d3-geo",
+      "pdfmake",
+      "d3-array",
+      "d3-chord",
+      "d3-force",
+      "d3-shape",
+      "d3-sankey",
+      "d3-hierarchy",
+      "@types/d3-geo",
+      "@types/geojson",
+      "@types/d3-chord",
+      "@types/d3-force",
+      "@types/d3-shape",
+      "@types/d3-sankey",
+      "d3-voronoi-treemap",
+      "@types/d3-hierarchy"
+    ],
+    "declaredBrowserFile": "dist/index.js",
+    "measuredFile": "https://unpkg.com/@amcharts/amcharts5@5.25.1/dist/index.js",
+    "bytes": 517717,
+    "gzipBytes": 149034
+  },
+  {
+    "package": "d3",
+    "version": "7.9.2",
+    "license": "ISC",
+    "unpackedSize": 881539,
+    "dependencies": [
+      "d3-dsv",
+      "d3-geo",
+      "d3-axis",
+      "d3-drag",
+      "d3-ease",
+      "d3-path",
+      "d3-time",
+      "d3-zoom",
+      "d3-array",
+      "d3-brush",
+      "d3-chord",
+      "d3-color",
+      "d3-fetch",
+      "d3-force",
+      "d3-scale",
+      "d3-shape",
+      "d3-timer",
+      "d3-format",
+      "d3-random",
+      "d3-contour",
+      "d3-polygon",
+      "d3-delaunay",
+      "d3-dispatch",
+      "d3-quadtree",
+      "d3-hierarchy",
+      "d3-selection",
+      "d3-transition",
+      "d3-interpolate",
+      "d3-time-format",
+      "d3-scale-chromatic"
+    ],
+    "declaredBrowserFile": "dist/d3.min.js",
+    "measuredFile": "https://unpkg.com/d3@7.9.2/dist/d3.min.js",
+    "bytes": 280622,
+    "gzipBytes": 93722
+  },
+  {
+    "package": "pulse-chart (this repo, local build)",
+    "dependencies": [],
+    "measuredFile": "dist/pulse-chart.min.js",
+    "bytes": 54886,
+    "gzipBytes": 19384
+  }
+]
