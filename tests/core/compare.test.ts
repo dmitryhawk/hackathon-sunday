@@ -136,7 +136,7 @@ test('compare in replay: bars after the replay clock are not drawn (whole-bar st
 
 // [major] Same promise as the replay itself: no look-ahead. While a candle is forming minute by minute, the comparison
 // line already shows the FINAL close of that hour.
-test('compare in replay: the line never shows a bar that has not closed yet (candle forming from minute data)', { todo: 'prepareCompare() hides a bar only when it OPENS after the replay clock; it must hide it until it has CLOSED' }, () => {
+test('compare in replay: the line never shows a bar that has not closed yet (candle forming from minute data)', () => {
   const m = mount(40, () => 100);
   m.setCompare([{ id: 'x', bars: hourly(40, (i) => (i === 20 ? 200 : 100)) }]);
   m.setCompareAnchor(T0 + 5 * H);
@@ -149,12 +149,12 @@ test('compare in replay: the line never shows a bar that has not closed yet (can
   near(pct(m, 'x'), 100);
 });
 
-test('compare: an entry without bars is skipped, not thrown', { todo: 'setCompare() reads s.bars.length before validating' }, () => {
+test('compare: an entry without bars is skipped, not thrown', () => {
   const m = mount();
   assert.doesNotThrow(() => m.setCompare([{ id: 'a' } as never, { id: 'b', bars: null } as never]));
 });
 
-test('compare: figures are cleared when there is nothing on screen', { todo: 'getCompare() keeps the last percentages after setData([])' }, () => {
+test('compare: figures are cleared when there is nothing on screen', () => {
   const m = mount(100, (i) => 100 + i);
   m.setCompare([{ id: 'ETH', bars: hourly(100, (i) => 2000 + 10 * i) }]);
   frame(m);

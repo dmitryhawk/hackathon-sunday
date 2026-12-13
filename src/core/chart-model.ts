@@ -276,6 +276,14 @@ export class ChartModel {
     this.data.setAll(this.aligned(bars), 'history');
     this.axisWidth = MIN_AXIS_WIDTH;
     this.manualRange = null; // a new symbol/timeframe has a new price level
+    // Comparison lines were built for the previous series/timeframe: empty them until the caller sends
+    // matching bars, and forget last frame's percentages instead of reporting stale ones.
+    for (const c of this.compare) {
+      c.store.clear();
+      c.pct = null;
+    }
+    this.mainPct = null;
+    this.compareCount = 0;
 
     if (keep && !wasLive && centreTime !== undefined && this.data.size > 0) {
       const index = this.data.lowerBound(centreTime);
@@ -336,6 +344,9 @@ export class ChartModel {
   clear(): void {
     this.replay = null;
     this.store.clear();
+    for (const c of this.compare) c.store.clear();
+    this.mainPct = null;
+    this.compareCount = 0;
     this.invalidate();
   }
 
@@ -370,6 +381,19 @@ export class ChartModel {
       this.setViewport({ spacing: this.vp.spacing, right: store.lowerBound(anchorTime) + anchorOffset });
     }
     this.invalidate();
+  }
+
+  /** Drop every series and layer the model holds (called by the host on destroy). */
+  dispose(): void {
+    this.replay = null;
+    this.store.clear();
+    this.compare = [];
+    this.anchorTime = null;
+    this.heat = [];
+    this.heatCells.clear();
+    this.measures = [];
+    this.draft = null;
+    this.profile = null;
   }
 
   // --------------------------------------------------------------- layers
@@ -434,7 +458,7 @@ export class ChartModel {
   setCompare(series: readonly CompareInput[]): void {
     const used = new Set<string>();
     this.compare = (Array.isArray(series) ? series : [])
-      .filter((s) => s && typeof s.id === 'string' && !used.has(s.id) && used.add(s.id))
+      .filter((s) => s && typeof s.id === 'string' && Array.isArray(s.bars) && !used.has(s.id) && used.add(s.id))
       .map((s, i) => {
         const store = new BarStore({ capacity: Math.max(64, s.bars.length) });
         store.setAll(this.aligned(s.bars), 'history');
@@ -531,7 +555,7 @@ export class ChartModel {
       for (let i = 0; i < n; i++) {
         const t = data.time(range.from + i);
         while (k + 1 < st.size && st.time(k + 1) <= t) k++;
-        if (k < 0 || t - st.time(k) > step * 3 || st.time(k) + step > horizon + step) {
+        if (k < 0 || t - st.time(k) > step * 3 || st.time(k) + step > horizon) {
           s.y[i] = NaN; // no data near this bar (or it is still in the replay's future)
           continue;
         }

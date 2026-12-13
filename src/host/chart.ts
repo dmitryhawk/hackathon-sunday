@@ -298,9 +298,10 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
   let measuring = false;
   let scalingAxis = false;
   let draggingAnchor = false;
-  const nearAnchor = (p: { x: number; y: number }): boolean => {
+  /** Grab zone of the comparison anchor: generous for a finger, tight for a mouse. */
+  const nearAnchor = (p: { x: number; y: number }, touch = false): boolean => {
     const ax = model.compareAnchorX();
-    return ax !== null && zone(p) === 'plot' && Math.abs(p.x - ax) <= 8;
+    return ax !== null && zone(p) === 'plot' && Math.abs(p.x - ax) <= (touch ? 22 : 8);
   };
 
   /** Which part of the chart a point is in. */
@@ -326,7 +327,7 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
       moved = 0;
       const at = zone(start);
       scalingAxis = pointers.size === 1 && at === 'priceAxis';
-      draggingAnchor = pointers.size === 1 && nearAnchor(start);
+      draggingAnchor = pointers.size === 1 && nearAnchor(start, e.pointerType === 'touch');
       if (!draggingAnchor && pointers.size === 1 && at === 'plot' && (measureMode || e.shiftKey)) {
         measuring = model.beginMeasure(start.x, start.y);
       }
@@ -776,7 +777,7 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
       handlers.replay.clear();
       handlers.measure.clear();
       model.stopReplay();
-      model.store.clear(); // drop the series so a leaked chart reference cannot pin megabytes
+      model.dispose(); // drop every series and layer so a leaked chart reference cannot pin megabytes
       // Release canvas backing stores right away instead of waiting for GC.
       mainCanvas.width = mainCanvas.height = 0;
       overlayCanvas.width = overlayCanvas.height = 0;
