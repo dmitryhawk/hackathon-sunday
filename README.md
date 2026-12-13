@@ -7,7 +7,7 @@ No charting library, no framework: a DOM-free core, a Canvas renderer, a thin br
 
 *This image was produced by `npm run snapshot`: the DOM-free core builds a scene and a second, string-only renderer ([`src/render/svg-renderer.ts`](src/render/svg-renderer.ts)) turns it into SVG — no browser, no canvas. Data is synthetic.*
 
-- **Zero runtime dependencies** in `src/`. The library is one file: 38 kB minified, 14 kB gzipped (`dist/pulse-chart.min.js`).
+- **Zero runtime dependencies** in `src/`. The library is one file: 46 kB minified, 17 kB gzipped (`dist/pulse-chart.min.js`).
 - **Core without a browser.** `src/core` is type-checked without the DOM lib (`tsconfig.core.json`): using `document` there is a compile error.
 - **Live data done carefully.** History + ticks, duplicates, out-of-order and late ticks, holes, reconnects — each has one written rule and a test.
 - Why things are the way they are: [DECISIONS.md](DECISIONS.md). What the data vendor really sends: [docs/twelvedata-api.md](docs/twelvedata-api.md).
@@ -116,6 +116,7 @@ The chart follows its container through a `ResizeObserver`; there is nothing to 
 | `setTheme(partial)` / `setTitle(text)` | Colours (`DARK_THEME`, `LIGHT_THEME` are exported) and the legend title. |
 | `setProfile(enabled)` | Time-at-price profile of the visible range: point of control and value area. |
 | `setHeat(points \| null, { label?, unit? })` / `addHeat(points)` | Layer of your own `(time, price, value)` points — liquidations, fills, signals. |
+| `setMeasureMode(enabled)` / `getMeasurements()` / `clearMeasurements()` | Pinned measurements (Δ price, Δ %, bars, time) anchored to time and price. Shift+drag measures at any time; double-click removes one. |
 | `exportData({ range?, fields?, format? })` | Visible or all bars as CSV or JSON. |
 | `describe(range?)` | Plain-data summary of what is on screen (range, change, gaps, mode). |
 | `replay.start(time, { fineBars? })` / `step()` / `play(speed?)` / `pause()` / `stop()` / `getState()` | Bar-by-bar replay with no look-ahead. |
@@ -131,8 +132,11 @@ The chart follows its container through a `ResizeObserver`; there is nothing to 
 | `visibleRange` | `{ fromIndex, toIndex, from, to, barsBefore, atLiveEdge } \| null` | pan, zoom, resize, new data — use `barsBefore` to page older history in |
 | `click` | same as `crosshair` | a click / tap on the plot that was not a drag |
 | `replay` | `{ time, playing, speed, done } \| null` | replay starts, advances, pauses or stops |
+| `measure` | `Measurement[]` | a measurement is pinned, removed or all are cleared |
 
-Input: drag to pan, wheel or pinch to zoom around the pointer, double-click to reset, arrow keys / `+` / `-` / `Home` when focused; on touch a tap pins the crosshair.
+Input: drag to pan, wheel or pinch to zoom around the pointer, double-click to reset, arrow keys / `+` / `-` / `Home` when focused; on touch a tap pins the crosshair. The chart takes the wheel and all touch gestures over its own area (`touch-action: none`), so a page does not scroll while the pointer is on it.
+
+Without a browser: `renderSceneToSVG(model.buildMainScene())` turns the same scene into an SVG string (`scripts/snapshot.mjs` is the complete example).
 
 ## Writing your own feed
 
@@ -177,10 +181,11 @@ Every write goes through one rule set in [`src/core/bar-store.ts`](src/core/bar-
 | Out-of-order bar | Inserted at its place by binary search; the view does not jump. | "upsert: …insert out of order…" |
 | Random mix of duplicates and reordering | Converges to the same store as the clean stream. | "random stream with duplicates and reordering converges…" |
 | Missing interval | Not interpolated. The x-axis is index-based, so the hole takes no width; it is detected (`findGaps`) and marked on the chart. | "findGaps reports missing intervals" |
-| History lags behind the stream (Twelve Data: ~2 bars) | Every bar records where it came from (`history` / `live` / `backfill`). History is authoritative and replaces bars built from ticks; the demo re-syncs the tail every 60 s. | "history replaces a live-built bar…" |
+| History lags behind the stream (Twelve Data: ~2 bars) | Every bar records where it came from (`history` / `live` / `backfill`); bars built from ticks carry a small "unconfirmed" marker. History is authoritative and replaces them; the demo re-syncs the tail every 60 s. | "history replaces a live-built bar…" |
 | Reconnect | `ProxyFeed` reconnects with backoff, resubscribes and reports `reconnecting → live`; the consumer then calls `history({ from })` and `mergeData()` to close the hole. | `tests/feed/proxy.test.ts` — "…server restart → reconnecting → live…" |
 | Garbage input (NaN, missing fields) | `'ignored'`, never an exception. | "upsert: …ignore invalid…" |
-| `destroy()` | Zero listeners, observers, pending frames and DOM nodes afterwards; safe to call twice. | `tests/host/destroy.test.ts` (8 tests, 50 create/destroy rounds) |
+| `destroy()` | Zero listeners, observers, pending frames, timers and DOM nodes afterwards; safe to call twice. | `tests/host/destroy.test.ts` (50 create/destroy rounds), `tests/host/input.test.ts` (replay timer) |
+| Mouse, touch, pinch, wheel, keyboard | Driven through a counting fake DOM, no browser. | `tests/host/input.test.ts` |
 
 All of the feed-side cases can be produced on demand: open `/harness.html` and move the sliders, or use `withChaos()` in a test (`tests/feed/chaos.test.ts`).
 
@@ -190,7 +195,7 @@ One vendor fact shaped these rules: Twelve Data's tick timestamps are rounded to
 
 | Part | Port effort | Why |
 |---|---|---|
-| `src/core/` (≈2,400 lines) | Transliterate to Dart 1:1. | Plain data and pure functions; no DOM, timers or network. The store is typed-array columns → `Float64List`. |
+| `src/core/` (≈2,600 lines) | Transliterate to Dart 1:1. | Plain data and pure functions; no DOM, timers or network. The store is typed-array columns → `Float64List`. |
 | Scene | Nothing to port — it is the contract. | A flat list of five commands in CSS pixels (below). |
 | `src/render/canvas-renderer.ts` (121 lines) | Rewrite as a `CustomPainter`. | One `switch` over the five commands: `drawRect`, `drawLine`, `TextPainter`, `clipRect`, `restore`. |
 | `src/host/chart.ts` | Rewrite with `GestureDetector` / `Listener`. | It only translates gestures into model intents (`panBy`, `zoomAt`, `setCrosshair`) and schedules a repaint when the model is dirty. |
@@ -223,12 +228,12 @@ The demo can overlay liquidations on the heat layer. They are **events that alre
 
 ```
 src/core/      bar-store, chart-model, scales, scene, replay, profile, export, theme, time-format, types
-src/render/    canvas-renderer
+src/render/    canvas-renderer, svg-renderer (headless)
 src/host/      chart (createChart)
 src/feed/      types (contract), proxy, mock, chaos, random
 server/        index (HTTP + WS relay), twelvedata (vendor adapter), liquidations (OKX)
 demo/          index.html + main.ts, harness.html + harness.ts
 examples/      vanilla.html, embedded.html
-tests/         core/, feed/, host/   — 66 tests, node --test
+tests/         core/, feed/, host/, render/ — 131 tests, node --test (9 of them are `todo`: open findings of our own review, see tests/core/review-010.test.ts)
 docs/          twelvedata-api.md, liquidations.md   (in Russian: working notes of what was verified live)
 ```
