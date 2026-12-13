@@ -238,7 +238,7 @@ test('compare in replay: the line never shows a bar that has not closed yet (can
 
 // [minor] "The first call puts it at the left edge": the default anchor is the second visible bar, whose centre can lie a few
 // pixels LEFT of the plot when the first bar is only partly visible. The line is then not drawn and cannot be grabbed.
-test('compare: the default anchor line is inside the plot, where it can be seen and dragged', { todo: 'resetCompareAnchor() picks range.from + 1 without checking that its x is >= 0' }, () => {
+test('compare: the default anchor line is inside the plot, where it can be seen and dragged', () => {
   const m = new ChartModel({ timeframe: '1h' });
   m.setSize(800, 400, 1);
   m.setData(hourly(300, (i) => 100 + i));

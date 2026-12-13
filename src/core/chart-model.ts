@@ -497,10 +497,12 @@ export class ChartModel {
     if (p) this.setCompareAnchor(p.time);
   }
 
-  /** Put the anchor on the first bar currently on screen. */
+  /** Put the anchor on the first bar whose centre is comfortably inside the plot (so its line can be grabbed). */
   resetCompareAnchor(): void {
-    const range = visibleRange(this.vp, this.layout().plotWidth, this.data.size);
-    if (range) this.setCompareAnchor(this.data.time(Math.min(range.to, range.from + 1)));
+    const { plotWidth } = this.layout();
+    if (!this.data.size || plotWidth <= 0) return;
+    const index = clamp(Math.ceil(xToIndex(this.vp, plotWidth, 16)), 0, this.data.size - 1);
+    this.setCompareAnchor(this.data.time(index));
   }
 
   /** Pixel x of the anchor line, or null when no comparison is shown. */
