@@ -115,6 +115,9 @@
     <span class="segmented" id="timeframes" role="group" aria-label="Timeframe"></span>
     <span class="segmented" id="series-type" role="group" aria-label="Series type"></span>
     <div class="tools" role="group" aria-label="Tools">
+    <button id="indicators" class="toggle" aria-pressed="false" aria-haspopup="dialog" aria-expanded="false" title="Moving averages and Bollinger Bands drawn over the price">Indicators</button>
+    <span class="segmented" id="draw-tools" role="group" aria-label="Drawing tools"></span>
+    <button id="draw-clear" class="ghost-x" title="Remove all drawings" hidden>Clear</button>
     <button id="marks" class="toggle" aria-pressed="false" title="Marks on bars: the high and low of the range on screen and its three largest liquidations. Hover a marked bar for details.">Marks</button>
     <button id="compare" class="toggle" aria-pressed="false" aria-haspopup="dialog" aria-expanded="false" title="Overlay other instruments as % change from one anchor point you choose">Compare</button>
     <button id="measure" class="toggle" aria-pressed="false" title="Drag to measure. Measurements stay pinned through pan, zoom and timeframe changes. Double-click a measurement to remove it. Shift+drag measures at any time.">Measure</button>
@@ -142,6 +145,11 @@
       <span class="clock" id="rp-clock"></span>
       <button class="ghost" id="rp-exit" title="Leave replay and return to live data">Exit to live</button>
     </div>
+  </div>
+  <div class="popover" id="indicators-panel" role="dialog" aria-label="Indicators" data-open="false">
+    <h3>Indicators</h3>
+    <p>Computed from closing prices and drawn on the price scale. In replay they only see the bars revealed so far.</p>
+    <div class="chips" id="ind-list"></div>
   </div>
   <div class="popover" id="compare-panel" role="dialog" aria-label="Compare instruments" data-open="false">
     <h3>Compare</h3>

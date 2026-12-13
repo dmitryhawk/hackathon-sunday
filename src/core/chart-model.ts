@@ -13,6 +13,7 @@
 import { BarStore, findGaps } from './bar-store.ts';
 import { DEFAULT_EXPORT_FIELDS, exportRows, summarizeRange, toCSV } from './export.ts';
 import type { ExportField, ExportRow, RangeSummary } from './export.ts';
+import { bollinger, ema, sma } from './indicators.ts';
 import { timeAtPrice } from './profile.ts';
 import type { HeatPoint, PriceProfile } from './profile.ts';
 import { Replay } from './replay.ts';
@@ -112,6 +113,38 @@ export interface MeasurementStats {
   changePct: number;
   bars: number;
   seconds: number;
+}
+
+/** A price overlay computed from closes and drawn on the main scale. */
+export type IndicatorSpec =
+  | { type: 'sma' | 'ema'; period: number; color?: string }
+  | { type: 'bollinger'; period: number; multiplier?: number; color?: string };
+
+export interface IndicatorInfo {
+  label: string;
+  color: string;
+  /** Values at the newest bar on screen (one for sma/ema; middle, upper, lower for bollinger). */
+  values: number[];
+}
+
+const INDICATOR_COLORS = ['#e3b341', '#d2a8ff', '#56d4dd', '#f0883e', '#7ee787'];
+
+/** Which drawing a drag or a click creates. */
+export type DrawTool = 'level' | 'trend' | 'zone';
+
+/**
+ * Something the user drew. Anchored to time and price like measurements, so it stays on its bars.
+ * - level: a horizontal price line (only `fromPrice` matters); shows the live distance to the last price
+ * - trend: a straight segment between two points
+ * - zone:  a rectangle between two points
+ */
+export interface Drawing {
+  id: number;
+  type: DrawTool;
+  fromTime: UTCSeconds;
+  fromPrice: number;
+  toTime: UTCSeconds;
+  toPrice: number;
 }
 
 /** How the main series is drawn. The data is always OHLC bars; line and area use the close. */
@@ -216,6 +249,19 @@ export class ChartModel {
   /** Markers sorted by time. */
   private markers: Marker[] = [];
 
+  private indicators: {
+    spec: IndicatorSpec;
+    label: string;
+    color: string;
+    lines: Float64Array[];
+    version: number;
+    source: BarStore | null;
+  }[] = [];
+
+  private drawings: Drawing[] = [];
+  private drawDraft: Drawing | null = null;
+  private nextDrawingId = 1;
+
   private measures: Measurement[] = [];
   private draft: Measurement | null = null;
   private nextMeasureId = 1;
@@ -301,7 +347,10 @@ export class ChartModel {
     if (isTimeframe(options.timeframe)) this.timeframe = options.timeframe;
     // A new series (not a timeframe switch of the same one) has its own price level: measurements
     // anchored to the old prices would be drawn off-scale, so they go.
-    if (options.timeframe === undefined && !options.keepPosition) this.measures = [];
+    if (options.timeframe === undefined && !options.keepPosition) {
+      this.measures = [];
+      this.drawings = [];
+    }
     this.data.setAll(this.aligned(bars), 'history');
     this.axisWidth = MIN_AXIS_WIDTH;
     this.manualRange = null; // a new symbol/timeframe has a new price level
@@ -580,7 +629,10 @@ export class ChartModel {
 
   /** Drop every series and layer the model holds (called by the host on destroy). */
   dispose(): void {
+    this.indicators = [];
     this.markers = [];
+    this.drawings = [];
+    this.drawDraft = null;
     this.replay = null;
     this.store.clear();
     this.compare = [];
@@ -795,6 +847,222 @@ export class ChartModel {
       // a grip so the line reads as draggable
       b.rects(this.theme.text).push(x - 3, plotHeight / 2 - 12, 6, 24);
       b.text('0% anchor', clamp(x + 8, 4, Math.max(4, plotWidth - 70)), plotHeight - 12, this.theme.text, { size: 10, bold: true });
+    }
+  }
+
+  // ----------------------------------------------------------- indicators
+
+  /** Replace the price overlays ([] removes them). Unknown types and bad periods are dropped. */
+  setIndicators(specs: readonly IndicatorSpec[]): void {
+    const list = Array.isArray(specs) ? specs : [];
+    this.indicators = list
+      .filter((s) => s && (s.type === 'sma' || s.type === 'ema' || s.type === 'bollinger') && Number.isFinite(s.period) && s.period >= 1)
+      .slice(0, 12)
+      .map((spec, i) => ({
+        spec: { ...spec, period: Math.round(spec.period) },
+        label: (spec.type === 'bollinger' ? 'BB' : spec.type.toUpperCase()) + ' ' + Math.round(spec.period),
+        color: spec.color ?? INDICATOR_COLORS[i % INDICATOR_COLORS.length],
+        lines: [],
+        version: -1,
+        source: null,
+      }));
+    this.invalidate();
+  }
+
+  getIndicators(): IndicatorInfo[] {
+    this.computeIndicators();
+    const range = visibleRange(this.vp, this.layout().plotWidth, this.data.size);
+    const at = range ? range.to : -1;
+    return this.indicators.map((ind) => ({ label: ind.label, color: ind.color, values: ind.lines.map((l) => (at >= 0 ? l[at] : NaN)) }));
+  }
+
+  /**
+   * Recompute overlays whose input changed. They read `data`, the store being displayed, so during a
+   * replay they are computed from the revealed bars only — an average can never see the future.
+   */
+  private computeIndicators(): void {
+    const data = this.data;
+    for (const ind of this.indicators) {
+      if (ind.version === data.version && ind.source === data) continue;
+      const s = ind.spec;
+      if (s.type === 'bollinger') {
+        const bands = bollinger(data, s.period, s.multiplier ?? 2, ind.lines.length === 3 ? { middle: ind.lines[0], upper: ind.lines[1], lower: ind.lines[2] } : undefined);
+        ind.lines = [bands.middle, bands.upper, bands.lower];
+      } else {
+        ind.lines = [s.type === 'sma' ? sma(data, s.period, ind.lines[0]) : ema(data, s.period, ind.lines[0])];
+      }
+      ind.version = data.version;
+      ind.source = data;
+    }
+  }
+
+  private drawIndicators(b: SceneBuilder, range: IndexRange, plotWidth: number, plotHeight: number): void {
+    if (!this.indicators.length) return;
+    this.computeIndicators();
+    const pr = this.priceRange;
+    for (const ind of this.indicators) {
+      ind.lines.forEach((values, n) => {
+        // Bollinger: a solid middle, thinner outer bands
+        const line = b.lines(ind.color, n === 0 ? 1.4 : 1);
+        let px = NaN;
+        let py = NaN;
+        for (let i = range.from; i <= range.to; i++) {
+          const v = values[i];
+          if (v !== v) {
+            px = NaN;
+            continue;
+          }
+          const x = indexToX(this.vp, plotWidth, i);
+          const y = priceToY(pr, plotHeight, v);
+          if (px === px) line.push(px, py, x, y);
+          px = x;
+          py = y;
+        }
+      });
+    }
+  }
+
+  // ------------------------------------------------------------- drawings
+
+  /** Add a horizontal price level at pixel y (a click with the level tool). */
+  addLevelAt(y: number): Drawing | null {
+    const p = this.pointAt(0, y);
+    if (!p) return null;
+    const d: Drawing = { id: this.nextDrawingId++, type: 'level', fromTime: p.time, fromPrice: p.price, toTime: p.time, toPrice: p.price };
+    this.drawings.push(d);
+    this.invalidate();
+    return { ...d };
+  }
+
+  /** Start dragging out a trend line or a zone. */
+  beginDrawing(type: DrawTool, x: number, y: number): boolean {
+    const p = this.pointAt(x, y);
+    if (!p || (type !== 'trend' && type !== 'zone')) return false;
+    this.drawDraft = { id: 0, type, fromTime: p.time, fromPrice: p.price, toTime: p.time, toPrice: p.price };
+    this.overlayDirty = true;
+    return true;
+  }
+
+  moveDrawing(x: number, y: number): void {
+    const p = this.pointAt(x, y);
+    if (!this.drawDraft || !p) return;
+    this.drawDraft.toTime = p.time;
+    this.drawDraft.toPrice = p.price;
+    this.overlayDirty = true;
+  }
+
+  endDrawing(): Drawing | null {
+    const d = this.drawDraft;
+    this.drawDraft = null;
+    this.overlayDirty = true;
+    if (!d || (d.fromTime === d.toTime && d.fromPrice === d.toPrice)) return null;
+    d.id = this.nextDrawingId++;
+    this.drawings.push(d);
+    this.invalidate();
+    return { ...d };
+  }
+
+  cancelDrawing(): void {
+    if (!this.drawDraft) return;
+    this.drawDraft = null;
+    this.overlayDirty = true;
+  }
+
+  /** Move a level to the price at pixel y (dragging it). */
+  moveLevelTo(id: number, y: number): void {
+    const d = this.drawings.find((x) => x.id === id && x.type === 'level');
+    const p = this.pointAt(0, y);
+    if (!d || !p || d.fromPrice === p.price) return;
+    d.fromPrice = d.toPrice = p.price;
+    this.invalidate();
+  }
+
+  removeDrawing(id: number): boolean {
+    const i = this.drawings.findIndex((d) => d.id === id);
+    if (i < 0) return false;
+    this.drawings.splice(i, 1);
+    this.invalidate();
+    return true;
+  }
+
+  clearDrawings(): void {
+    if (!this.drawings.length) return;
+    this.drawings = [];
+    this.invalidate();
+  }
+
+  getDrawings(): Drawing[] {
+    return this.drawings.map((d) => ({ ...d }));
+  }
+
+  /** The drawing under a pointer position, topmost first. `slop` is the grab distance in px. */
+  drawingAt(x: number, y: number, slop = 6): Drawing | null {
+    for (let i = this.drawings.length - 1; i >= 0; i--) {
+      const d = this.drawings[i];
+      const g = this.drawingGeometry(d);
+      if (!g) continue;
+      let hit = false;
+      if (d.type === 'level') hit = Math.abs(y - g.y1) <= slop;
+      else if (d.type === 'zone') {
+        hit = x >= Math.min(g.x1, g.x2) - slop && x <= Math.max(g.x1, g.x2) + slop && y >= Math.min(g.y1, g.y2) - slop && y <= Math.max(g.y1, g.y2) + slop;
+      } else {
+        // distance from the point to the segment
+        const dx = g.x2 - g.x1;
+        const dy = g.y2 - g.y1;
+        const len2 = dx * dx + dy * dy;
+        const t = len2 > 0 ? clamp(((x - g.x1) * dx + (y - g.y1) * dy) / len2, 0, 1) : 0;
+        hit = Math.hypot(x - (g.x1 + t * dx), y - (g.y1 + t * dy)) <= slop;
+      }
+      if (hit) return { ...d };
+    }
+    return null;
+  }
+
+  private drawingGeometry(d: Drawing): { x1: number; y1: number; x2: number; y2: number } | null {
+    const data = this.data;
+    if (!data.size) return null;
+    const { plotWidth, plotHeight } = this.layout();
+    const last = data.size - 1;
+    return {
+      x1: indexToX(this.vp, plotWidth, Math.min(last, data.lowerBound(d.fromTime))),
+      y1: priceToY(this.priceRange, plotHeight, d.fromPrice),
+      x2: indexToX(this.vp, plotWidth, Math.min(last, data.lowerBound(d.toTime))),
+      y2: priceToY(this.priceRange, plotHeight, d.toPrice),
+    };
+  }
+
+  private drawOneDrawing(b: SceneBuilder, d: Drawing, plotWidth: number, plotHeight: number): void {
+    const g = this.drawingGeometry(d);
+    if (!g) return;
+    const th = this.theme;
+    const color = th.provisional;
+    if (d.type === 'level') {
+      if (g.y1 < 0 || g.y1 > plotHeight) return;
+      const y = this.snap(g.y1);
+      b.lines(color, 1.2).push(0, y, plotWidth, y);
+      // The level does not move; only this number does: how far the last price is from it.
+      const data = this.data;
+      const lastClose = data.close(data.size - 1);
+      if (d.fromPrice !== 0) {
+        const pct = ((lastClose - d.fromPrice) / d.fromPrice) * 100;
+        b.text('price is ' + (pct >= 0 ? '+' : '') + pct.toFixed(2) + '% from this level', 8, y - 8, color, { size: 10, bold: true });
+      }
+    } else if (d.type === 'trend') {
+      b.lines(color, 1.6).push(g.x1, g.y1, g.x2, g.y2);
+      const ends = b.rects(color);
+      ends.push(g.x1 - 3, g.y1 - 3, 6, 6);
+      ends.push(g.x2 - 3, g.y2 - 3, 6, 6);
+    } else {
+      const left = Math.min(g.x1, g.x2);
+      const top = Math.min(g.y1, g.y2);
+      const w = Math.max(1, Math.abs(g.x2 - g.x1));
+      const h = Math.max(1, Math.abs(g.y2 - g.y1));
+      b.rects('rgba(88,166,255,0.12)').push(left, top, w, h);
+      const edge = b.lines(color, 1 / this.pixelRatio);
+      edge.push(left, this.snap(top), left + w, this.snap(top));
+      edge.push(left, this.snap(top + h), left + w, this.snap(top + h));
+      edge.push(this.snap(left), top, this.snap(left), top + h);
+      edge.push(this.snap(left + w), top, this.snap(left + w), top + h);
     }
   }
 
@@ -1264,11 +1532,20 @@ export class ChartModel {
     this.drawGaps(b, range, plotWidth, plotHeight);
     if (this.seriesKind === 'candles') this.drawCandles(b, range, plotWidth, plotHeight);
     else this.drawLineSeries(b, range, plotWidth, plotHeight);
+    this.drawIndicators(b, range, plotWidth, plotHeight);
     this.drawCompare(b, range, plotWidth, plotHeight);
     this.drawMarkers(b, range, plotWidth, plotHeight);
     this.drawHeat(b, range, plotWidth, plotHeight);
+    for (const d of this.drawings) this.drawOneDrawing(b, d, plotWidth, plotHeight);
     for (const m of this.measures) this.drawMeasure(b, m, plotWidth, plotHeight);
     b.unclip();
+    // price levels: their exact price on the axis
+    for (const d of this.drawings) {
+      if (d.type !== 'level') continue;
+      const y = priceToY(pr, plotHeight, d.fromPrice);
+      if (y < 0 || y > plotHeight) continue;
+      b.text(formatPrice(d.fromPrice, decimals), plotWidth + 8, y, '#0e1116', { background: th.provisional, padX: 5, padY: 3, bold: true });
+    }
     if (this.profile && this.profileOn) {
       const pocPrice = this.profile.min + ((this.profile.poc + 0.5) / this.profile.count) * (this.profile.max - this.profile.min);
       b.text('POC ' + formatPrice(pocPrice, decimals), 6, priceToY(pr, plotHeight, pocPrice) - 8, th.poc, { size: 10, bold: true });
@@ -1560,9 +1837,10 @@ export class ChartModel {
     const info = this.crosshairInfo();
     const px = 1 / this.pixelRatio;
 
-    if (this.draft) {
+    if (this.draft || this.drawDraft) {
       b.clip(0, 0, plotWidth, plotHeight);
-      this.drawMeasure(b, this.draft, plotWidth, plotHeight);
+      if (this.draft) this.drawMeasure(b, this.draft, plotWidth, plotHeight);
+      if (this.drawDraft) this.drawOneDrawing(b, this.drawDraft, plotWidth, plotHeight);
       b.unclip();
     }
 
@@ -1629,6 +1907,18 @@ export class ChartModel {
     }
     if (store.source(index) === 'live' && plotWidth > 420) {
       b.text(this.replay ? '● forming' : '● live candle', x, y, th.provisional, { size: 10 });
+    }
+    if (this.indicators.length && plotWidth > 300) {
+      this.computeIndicators();
+      const row = 32 + (this.heat.length && this.heatLabel ? 16 : 0) + (this.compare.length && this.compareCount ? 16 : 0);
+      let lx = 10;
+      for (const ind of this.indicators) {
+        const v = ind.lines[0]?.[clamp(index, 0, store.size - 1)];
+        const text = ind.label + ' ' + (v === v && v !== undefined ? formatPrice(v, decimals) : '—');
+        b.text(text, lx, row, ind.color, { size: 10, bold: true });
+        lx += text.length * 10 * 0.62 + 12;
+        if (lx > plotWidth - 80) break;
+      }
     }
     if (info) {
       // Marker tooltips for the bar under the crosshair, next to the crosshair line.

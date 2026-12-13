@@ -14,6 +14,10 @@ import type {
   CompareInfo,
   CompareInput,
   CrosshairInfo,
+  IndicatorInfo,
+  IndicatorSpec,
+  Drawing,
+  DrawTool,
   Marker,
   Measurement,
   SeriesType,
@@ -50,6 +54,8 @@ export interface ChartEvents {
   replay: ReplayState | null;
   /** The set of pinned measurements changed. */
   measure: Measurement[];
+  /** The set of drawings (levels, trend lines, zones) changed. */
+  drawing: Drawing[];
 }
 
 export interface ReplayState {
@@ -99,6 +105,17 @@ export interface Chart {
   setHeat(points: readonly HeatPoint[] | null, options?: { label?: string; unit?: string }): void;
   /** Append live heat points. */
   addHeat(points: readonly HeatPoint[]): void;
+  /** Price overlays on the main scale: SMA, EMA, Bollinger Bands. [] removes them. */
+  setIndicators(specs: readonly IndicatorSpec[]): void;
+  getIndicators(): IndicatorInfo[];
+  /**
+   * Drawing tools. 'level': a click puts a horizontal price line (drag it to move it; it shows how far
+   * the last price is from it). 'trend' / 'zone': a drag draws a segment / a rectangle. Null turns the
+   * tool off. Double-click a drawing to remove it.
+   */
+  setDrawTool(tool: DrawTool | null): void;
+  getDrawings(): Drawing[];
+  clearDrawings(): void;
   /** Draw the main series as candles, a line through the closes, or a filled area. */
   setSeriesType(type: SeriesType): void;
   /** Marks attached to bars (trades, signals, events). Null removes them. */
@@ -193,6 +210,12 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
     click: new Set(),
     replay: new Set(),
     measure: new Set(),
+    drawing: new Set(),
+  };
+  const emitDrawing = (): void => {
+    if (!handlers.drawing.size) return;
+    const list = model.getDrawings();
+    handlers.drawing.forEach((h) => h(list));
   };
   const emitMeasure = (): void => {
     if (!handlers.measure.size) return;
@@ -305,6 +328,9 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
   let measuring = false;
   let scalingAxis = false;
   let draggingAnchor = false;
+  let drawTool: DrawTool | null = null;
+  let drawing = false;
+  let draggingLevel = 0; // id of the level being dragged, 0 = none
   /** Grab zone of the comparison anchor: generous for a finger, tight for a mouse. */
   const nearAnchor = (p: { x: number; y: number }, touch = false): boolean => {
     const ax = model.compareAnchorX();
@@ -336,7 +362,14 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
       // Dragging the price axis stretches the scale — with a mouse, a pen or a finger alike.
       scalingAxis = pointers.size === 1 && at === 'priceAxis';
       draggingAnchor = pointers.size === 1 && nearAnchor(start, e.pointerType === 'touch');
-      if (!draggingAnchor && pointers.size === 1 && at === 'plot' && (measureMode || e.shiftKey)) {
+      const touch = e.pointerType === 'touch';
+      if (!draggingAnchor && pointers.size === 1 && at === 'plot' && (drawTool === 'trend' || drawTool === 'zone')) {
+        drawing = model.beginDrawing(drawTool, start.x, start.y);
+      } else if (!draggingAnchor && pointers.size === 1 && at === 'plot' && !drawTool && !measureMode && !e.shiftKey) {
+        const grabbed = model.drawingAt(start.x, start.y, touch ? 14 : 6);
+        if (grabbed && grabbed.type === 'level') draggingLevel = grabbed.id;
+      }
+      if (!drawing && !draggingLevel && !draggingAnchor && pointers.size === 1 && at === 'plot' && !drawTool && (measureMode || e.shiftKey)) {
         measuring = model.beginMeasure(start.x, start.y);
       }
       if (pointers.size === 2) {
@@ -346,6 +379,9 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
         model.setCrosshair(null);
         if (measuring) model.cancelMeasure(); // a second finger turns the gesture into a pinch
         measuring = false;
+        if (drawing) model.cancelDrawing();
+        drawing = false;
+        draggingLevel = 0;
         requestFrame();
       }
       if (e.pointerType === 'mouse') root.style.cursor = 'grabbing';
@@ -363,7 +399,10 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
         if (e.pointerType !== 'touch') {
           model.setCrosshair(p);
           const at = zone(p);
-          root.style.cursor = nearAnchor(p)
+          const overLevel = at === 'plot' && !drawTool && !measureMode && model.drawingAt(p.x, p.y)?.type === 'level';
+          root.style.cursor = overLevel
+            ? 'ns-resize'
+            : nearAnchor(p)
             ? 'ew-resize'
             : at === 'priceAxis'
               ? 'ns-resize'
@@ -375,6 +414,14 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
         return;
       }
       pointers.set(e.pointerId, p);
+      if ((drawing || draggingLevel) && pointers.size === 1) {
+        moved += Math.abs(p.x - prev.x) + Math.abs(p.y - prev.y);
+        if (drawing) model.moveDrawing(p.x, p.y);
+        else model.moveLevelTo(draggingLevel, p.y);
+        model.setCrosshair(p);
+        requestFrame();
+        return;
+      }
       if (draggingAnchor && pointers.size === 1) {
         moved += Math.abs(p.x - prev.x);
         model.setCompareAnchorAtX(p.x);
@@ -445,6 +492,22 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
     if (scalingAxis || draggingAnchor) {
       scalingAxis = false;
       draggingAnchor = false;
+      return;
+    }
+    if (drawing || draggingLevel) {
+      const wasDrawing = drawing;
+      const movedLevel = draggingLevel !== 0 && moved > 0;
+      drawing = false;
+      draggingLevel = 0;
+      const made = wasDrawing ? (e.type === 'pointerup' && moved > 4 ? model.endDrawing() : (model.cancelDrawing(), null)) : null;
+      if (e.pointerType === 'touch') model.setCrosshair(null);
+      requestFrame();
+      if (made || movedLevel) emitDrawing();
+      return;
+    }
+    if (tap && drawTool === 'level' && zone(local(e)) === 'plot') {
+      if (model.addLevelAt(local(e).y)) emitDrawing();
+      requestFrame();
       return;
     }
     if (tap && zone(local(e)) === 'corner' && !model.autoScale) {
@@ -534,6 +597,13 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
       const at = zone(p);
       if (at === 'priceAxis' || at === 'corner') {
         model.resetPriceScale();
+        requestFrame();
+        return;
+      }
+      const drawn = model.drawingAt(p.x, p.y);
+      if (drawn) {
+        model.removeDrawing(drawn.id);
+        emitDrawing();
         requestFrame();
         return;
       }
@@ -731,6 +801,34 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
       model.addHeat(points);
       requestFrame();
     },
+    setIndicators(specs) {
+      if (!guard()) return;
+      model.setIndicators(specs);
+      requestFrame();
+    },
+    getIndicators() {
+      return guard() ? model.getIndicators() : [];
+    },
+    setDrawTool(tool) {
+      if (!guard()) return;
+      drawTool = tool === 'level' || tool === 'trend' || tool === 'zone' ? tool : null;
+      if (drawing) {
+        drawing = false;
+        model.cancelDrawing();
+        requestFrame();
+      }
+      // Drawing needs vertical drags even in an embedded (pageScroll) chart.
+      root.style.touchAction = drawTool || measureMode ? 'none' : idleTouchAction;
+    },
+    getDrawings() {
+      return guard() ? model.getDrawings() : [];
+    },
+    clearDrawings() {
+      if (!guard()) return;
+      model.clearDrawings();
+      requestFrame();
+      emitDrawing();
+    },
     setSeriesType(type) {
       if (!guard()) return;
       model.setSeriesType(type);
@@ -773,7 +871,7 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
       if (!guard()) return;
       measureMode = enabled;
       // Measuring needs vertical drags even in an embedded chart.
-      root.style.touchAction = enabled ? 'none' : idleTouchAction;
+      root.style.touchAction = enabled || drawTool ? 'none' : idleTouchAction;
       if (!enabled && measuring) {
         measuring = false;
         model.cancelMeasure();
@@ -818,6 +916,7 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
       handlers.click.clear();
       handlers.replay.clear();
       handlers.measure.clear();
+      handlers.drawing.clear();
       model.stopReplay();
       model.dispose(); // drop every series and layer so a leaked chart reference cannot pin megabytes
       // Release canvas backing stores right away instead of waiting for GC.

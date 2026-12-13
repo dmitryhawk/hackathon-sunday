@@ -10,6 +10,10 @@ export type {
   CompareInfo,
   CompareInput,
   CrosshairInfo,
+  IndicatorInfo,
+  IndicatorSpec,
+  Drawing,
+  DrawTool,
   Marker,
   SeriesType,
   VisibleRangeInfo,
@@ -22,6 +26,8 @@ export type { ExportField, ExportRow, RangeSummary } from './core/export.ts';
 export { BarStore, findGaps } from './core/bar-store.ts';
 export { Replay } from './core/replay.ts';
 export { timeAtPrice } from './core/profile.ts';
+export { sma, ema, bollinger } from './core/indicators.ts';
+export type { Bands } from './core/indicators.ts';
 export type { HeatPoint, PriceProfile } from './core/profile.ts';
 export type { ReplayOptions } from './core/replay.ts';
 export type { Gap } from './core/bar-store.ts';

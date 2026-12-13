@@ -3,7 +3,7 @@
  * this file is what an integrator would write.
  */
 import { createChart, DEFAULT_EXPORT_FIELDS, EXPORT_FIELDS, findGaps, TIMEFRAMES } from '../src/index.ts';
-import type { ExportField, Marker, SeriesType, Timeframe } from '../src/index.ts';
+import type { DrawTool, ExportField, IndicatorSpec, Marker, SeriesType, Timeframe } from '../src/index.ts';
 import { createProxyFeed } from '../src/feed/proxy.ts';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -279,6 +279,72 @@ for (const [type, label, hint] of SERIES) {
   $('series-type').appendChild(b);
 }
 
+// ---- indicators
+const INDICATORS: [string, IndicatorSpec][] = [
+  ['EMA 20', { type: 'ema', period: 20 }],
+  ['EMA 50', { type: 'ema', period: 50 }],
+  ['SMA 200', { type: 'sma', period: 200 }],
+  ['Bollinger 20', { type: 'bollinger', period: 20, multiplier: 2 }],
+];
+const indicatorsOn = new Set<string>();
+const indicatorsPanel = $('indicators-panel');
+const indicatorsButton = $('indicators');
+
+function applyIndicators(): void {
+  chart.setIndicators(INDICATORS.filter(([name]) => indicatorsOn.has(name)).map(([, spec]) => spec));
+  indicatorsButton.setAttribute('aria-pressed', String(indicatorsOn.size > 0));
+}
+for (const [name] of INDICATORS) {
+  const b = document.createElement('button');
+  b.textContent = name;
+  b.setAttribute('aria-pressed', 'false');
+  b.addEventListener('click', () => {
+    if (indicatorsOn.has(name)) indicatorsOn.delete(name);
+    else indicatorsOn.add(name);
+    b.setAttribute('aria-pressed', String(indicatorsOn.has(name)));
+    applyIndicators();
+  });
+  $('ind-list').appendChild(b);
+}
+function setIndicatorsOpen(open: boolean): void {
+  indicatorsPanel.dataset.open = String(open);
+  indicatorsButton.setAttribute('aria-expanded', String(open));
+}
+indicatorsButton.addEventListener('click', () => setIndicatorsOpen(indicatorsPanel.dataset.open !== 'true'));
+document.addEventListener('pointerdown', (e) => {
+  const target = e.target as Node;
+  if (!indicatorsPanel.contains(target) && !indicatorsButton.contains(target)) setIndicatorsOpen(false);
+});
+
+// ---- drawing tools
+const DRAW: [DrawTool, string, string][] = [
+  ['level', 'Level', 'Click to place a horizontal price level. Drag it to move it; it shows how far the price is from it. Double-click removes it.'],
+  ['trend', 'Trend', 'Drag to draw a trend line. Double-click removes it.'],
+  ['zone', 'Zone', 'Drag to mark a price/time zone. Double-click removes it.'],
+];
+let drawTool: DrawTool | null = null;
+function setDrawTool(tool: DrawTool | null): void {
+  drawTool = tool;
+  chart.setDrawTool(tool);
+  $('draw-tools').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String((x as HTMLElement).dataset.tool === tool)));
+  if (tool && measureOn) $('measure').click(); // one pointer mode at a time
+}
+for (const [tool, label, hint] of DRAW) {
+  const b = document.createElement('button');
+  b.textContent = label;
+  b.title = hint;
+  b.dataset.tool = tool;
+  b.setAttribute('aria-pressed', 'false');
+  b.addEventListener('click', () => setDrawTool(drawTool === tool ? null : tool));
+  $('draw-tools').appendChild(b);
+}
+$('draw-clear').addEventListener('click', () => chart.clearDrawings());
+chart.on('drawing', (list) => {
+  $('draw-clear').hidden = list.length === 0;
+  $('draw-clear').textContent = 'Clear ' + list.length;
+  if (drawTool === 'level') setDrawTool(null); // a level is one click: hand the pointer back
+});
+
 // ---- marks
 // A demonstration of the marker API with things that are true of the data on screen:
 // the extremes of the loaded range and the largest liquidation events.
@@ -359,6 +425,8 @@ document.addEventListener('pointerdown', (e) => {
 
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
+  setIndicatorsOpen(false);
+  if (drawTool) setDrawTool(null);
   setCompareOpen(false);
   setExportOpen(false);
 });
@@ -368,6 +436,7 @@ let measureOn = false;
 let measureHintShown = false;
 $('measure').addEventListener('click', () => {
   measureOn = !measureOn;
+  if (measureOn && drawTool) setDrawTool(null);
   chart.setMeasureMode(measureOn);
   $('measure').setAttribute('aria-pressed', String(measureOn));
   if (measureOn && !measureHintShown) {
@@ -671,6 +740,7 @@ function pickSymbol(index: number): void {
   if (!next || next.symbol === symbol) return;
   symbol = next.symbol;
   chart.clearMeasurements(); // measurements are anchored to prices of the previous instrument
+  chart.clearDrawings();
   renderMenu();
   void load();
 }
