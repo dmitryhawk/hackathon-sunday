@@ -39,6 +39,19 @@ Building a frame of the main scene with a 1M-bar store: 0.03 ms for 500 visible 
 
 A second renderer exists to keep us honest about portability: `renderSceneToSVG` turns the same scene into an SVG string with no DOM. `docs/snapshot.svg` is drawn by `npm run snapshot` in plain Node.
 
+## The live candle: what we assumed, what we measured, what we changed
+
+A user comparing us with TradingView noticed that the newest candles changed shape — once even colour — when history confirmed them. TradingView builds candles from the full trade stream; we get a price sample about once a second plus official bars that arrive later. Three separate causes, found one at a time:
+
+1. **A candle started in the middle of a minute.** Switching timeframe re-subscribed to the stream and threw away the ticks already heard, so the new candle only knew the tail of its minute. *Fix:* the stream stays open across timeframe switches and the last ~25 minutes of ticks are replayed into the new series.
+2. **Our open was not the vendor's open.** In the morning we *assumed* ticks should be bucketed by the vendor's timestamp and took the first tick of a minute as the open. A live experiment (400 s, BTC/USD and ETH/USD, five closed minutes against REST `1min`) showed: vendor timestamp → close exact, open off by $3.50 on average (max $9.52); arrival time → the reverse (close off by $0.63). The real rule: **the vendor's open of a minute is the close of the previous one.** With that rule our candle matches REST to $0.00–0.01 on open, close and low and $0.03 on high. It lives in the Twelve Data adapter on the server, not in the core: for a market with session gaps it would be wrong.
+   The same experiment corrected an earlier claim of ours: the timestamp does not lag by 16 s (that was one outlier), it switches 1–3 s into the minute.
+3. **A freshly opened page had heard nothing yet.** The server now listens all the time and keeps the last 30 minutes as complete minute bars (the user's idea: "a smart cache"); `/api/history` returns them next to the official bars, and the page uses them only where history has nothing yet. Confirmed bars are never overwritten.
+
+Checked and ruled out: the vendor's `/quote?interval=1min` does **not** return the candle in progress — it returns the last closed minute, the same as history, about 40 s after it closes. So there is no official source for the forming candle; ours is built from ticks, marked as such, and replaced by the official bar within ~10 s of its publication.
+
+What remains true: a candle built from one sample per second can miss an extreme between two samples. Small sample (five minutes, calm market) — on a violent move the wicks may differ more.
+
 ## Features
 
 ### Built
