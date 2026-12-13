@@ -65,6 +65,7 @@ npm test            # node --test, no browser needed
 npm run dev         # demo with rebuild on change, http://localhost:5173 (add ?api=http://localhost:8080)
 npm run snapshot    # docs/snapshot.svg, rendered headlessly
 npm run bench       # core micro-benchmarks (store with 1M bars, scene building)
+npm run soak        # 8 h of a live 1m session with chaos, in seconds: memory, frame time, leaks
 ```
 
 ## Feature tour
