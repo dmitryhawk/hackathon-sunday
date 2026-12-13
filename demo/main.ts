@@ -604,17 +604,31 @@ function setPicking(on: boolean): void {
   replayButton.setAttribute('aria-pressed', String(on || chart.replay.getState() !== null));
 }
 
+let preparingReplay = false;
+
+/** Visible "working on it" state between the click on a bar and the replay actually starting. */
+function setPreparingReplay(on: boolean): void {
+  preparingReplay = on;
+  stage.dataset.preparing = String(on);
+  replayButton.toggleAttribute('disabled', on);
+  replayButton.textContent = on ? 'Starting…' : 'Replay';
+}
+
 async function startReplay(time: number): Promise<void> {
+  if (preparingReplay) return; // a second click while the first is still loading must not start another one
   setPicking(false);
   const gen = generation;
   let fineBars;
   if (timeframe !== '1m') {
+    setPreparingReplay(true);
     // 1-minute bars from the chosen moment on: the candle in progress will form minute by minute.
     try {
       // `before` matters: without it a vendor returns its LATEST 5000 minutes, not the first ones after `time`.
       fineBars = await feed.history({ symbol, timeframe: '1m', from: time, before: time + 5000 * 60, limit: 5000 });
     } catch {
       toast('Minute data unavailable: replay will step by whole ' + timeframe + ' bars');
+    } finally {
+      setPreparingReplay(false);
     }
     if (gen !== generation) return;
   }

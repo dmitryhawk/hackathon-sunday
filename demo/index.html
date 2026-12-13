@@ -45,6 +45,11 @@
     #stage { flex: 1; min-height: 0; position: relative; }
     #chart { position: absolute; inset: 0; }
     #stage[data-picking="true"] #chart { cursor: cell; }
+    /* Between the click and the replay starting: say that it is working (the minute data is on its way). */
+    #stage[data-preparing="true"] #chart { cursor: progress; }
+    #stage[data-preparing="true"] .progress { display: block; }
+    #stage[data-preparing="true"]::after { content: "Starting replay — loading minute data…"; position: absolute; top: 44px; left: 50%; transform: translateX(-50%); background: #1f6feb; color: #fff; font-weight: 600; padding: 6px 12px; border-radius: 8px; pointer-events: none; box-shadow: 0 6px 20px rgba(0,0,0,.4); white-space: nowrap; z-index: 6; }
+    button[disabled] { opacity: .6; cursor: progress; }
     #stage[data-picking="true"]::after { content: "Click a bar to start the replay from it  ·  Esc to cancel"; position: absolute; top: 44px; left: 50%; transform: translateX(-50%); background: #d29922; color: #0e1116; font-weight: 600; padding: 6px 12px; border-radius: 8px; pointer-events: none; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
 
     /* Full screen. Where the browser has no Fullscreen API (iPhone Safari) the fallback is a compact
