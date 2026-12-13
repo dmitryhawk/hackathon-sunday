@@ -7,6 +7,8 @@ export { ChartModel } from './core/chart-model.ts';
 export type { ChartModelOptions, CrosshairInfo, VisibleRangeInfo, Layout } from './core/chart-model.ts';
 export { BarStore, findGaps } from './core/bar-store.ts';
 export { Replay } from './core/replay.ts';
+export { timeAtPrice } from './core/profile.ts';
+export type { HeatPoint, PriceProfile } from './core/profile.ts';
 export type { ReplayOptions } from './core/replay.ts';
 export type { Gap } from './core/bar-store.ts';
 export { DARK_THEME, LIGHT_THEME } from './core/theme.ts';

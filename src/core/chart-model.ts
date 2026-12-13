@@ -11,6 +11,8 @@
  * hovering never re-draws candles.
  */
 import { BarStore, findGaps } from './bar-store.ts';
+import { timeAtPrice } from './profile.ts';
+import type { HeatPoint, PriceProfile } from './profile.ts';
 import { Replay } from './replay.ts';
 import type { ReplayOptions } from './replay.ts';
 import type { Gap } from './bar-store.ts';
@@ -117,6 +119,16 @@ export class ChartModel {
   private crosshair: { x: number; y: number } | null = null;
 
   private replay: Replay | null = null;
+
+  private profileOn = false;
+  private profileBins = new Float64Array(256);
+  private profile: PriceProfile | null = null;
+
+  /** Heat layer points, sorted by time. */
+  private heat: HeatPoint[] = [];
+  private heatLabel = '';
+  private heatUnit = '';
+  private readonly heatCells = new Map<number, number>();
 
   private readonly mainBuilder = new SceneBuilder();
   private readonly overlayBuilder = new SceneBuilder();
@@ -263,6 +275,61 @@ export class ChartModel {
       this.setViewport({ spacing: this.vp.spacing, right: store.lowerBound(anchorTime) + anchorOffset });
     }
     this.invalidate();
+  }
+
+  // --------------------------------------------------------------- layers
+
+  /** Toggle the time-at-price profile of the visible range (POC + value area). */
+  setProfile(enabled: boolean): void {
+    if (this.profileOn === enabled) return;
+    this.profileOn = enabled;
+    this.invalidate();
+  }
+
+  get profileEnabled(): boolean {
+    return this.profileOn;
+  }
+
+  /** The profile that was drawn in the last frame (null when off or no data). */
+  currentProfile(): PriceProfile | null {
+    return this.profileOn ? this.profile : null;
+  }
+
+  /**
+   * Heat layer: any value attached to (time, price) — liquidations, own fills, model signals.
+   * Points are binned into bar × price-row cells; intensity = summed value relative to the view.
+   * Pass null to remove the layer.
+   */
+  setHeat(points: readonly HeatPoint[] | null, options: { label?: string; unit?: string } = {}): void {
+    this.heat = points ? points.filter(isHeatPoint).sort((a, b) => a.time - b.time) : [];
+    this.heatLabel = options.label ?? this.heatLabel;
+    this.heatUnit = options.unit ?? this.heatUnit;
+    if (!points) this.heatLabel = this.heatUnit = '';
+    this.invalidate();
+  }
+
+  /** Append live heat points. Out-of-order points are placed correctly; exact duplicates are dropped. */
+  addHeat(points: readonly HeatPoint[]): void {
+    let changed = false;
+    for (const p of points) {
+      if (!isHeatPoint(p)) continue;
+      const heat = this.heat;
+      let i = heat.length;
+      while (i > 0 && heat[i - 1].time > p.time) i--;
+      let duplicate = false;
+      for (let k = i - 1; k >= 0 && heat[k].time === p.time; k--) {
+        if (heat[k].price === p.price && heat[k].value === p.value && heat[k].side === p.side) duplicate = true;
+      }
+      if (duplicate) continue;
+      heat.splice(i, 0, p);
+      changed = true;
+    }
+    if (this.heat.length > 20000) this.heat.splice(0, this.heat.length - 20000);
+    if (changed) this.invalidate();
+  }
+
+  get heatCount(): number {
+    return this.heat.length;
   }
 
   // --------------------------------------------------------------- replay
@@ -489,9 +556,15 @@ export class ChartModel {
 
     // --- candles
     b.clip(0, 0, plotWidth, plotHeight);
+    this.drawProfile(b, range, plotWidth, plotHeight);
     this.drawGaps(b, range, plotWidth, plotHeight);
     this.drawCandles(b, range, plotWidth, plotHeight);
+    this.drawHeat(b, range, plotWidth, plotHeight);
     b.unclip();
+    if (this.profile && this.profileOn) {
+      const pocPrice = this.profile.min + ((this.profile.poc + 0.5) / this.profile.count) * (this.profile.max - this.profile.min);
+      b.text('POC ' + formatPrice(pocPrice, decimals), 6, priceToY(pr, plotHeight, pocPrice) - 8, th.poc, { size: 10, bold: true });
+    }
 
     // --- axes
     const axis = b.lines(th.axisLine, px);
@@ -581,6 +654,113 @@ export class ChartModel {
         );
       }
     }
+  }
+
+  /**
+   * Time-at-price profile of the visible bars, drawn from the left edge behind the candles.
+   * Recomputed per frame from the visible range only: cost is O(visible bars × rows a bar spans).
+   */
+  private drawProfile(b: SceneBuilder, range: IndexRange, plotWidth: number, plotHeight: number): void {
+    this.profile = null;
+    if (!this.profileOn) return;
+    const rowPx = 4;
+    const rows = Math.max(8, Math.floor(plotHeight / rowPx));
+    if (this.profileBins.length < rows) this.profileBins = new Float64Array(rows * 2);
+    const pr = this.priceRange;
+    const profile = timeAtPrice(this.data, range.from, range.to, pr.min, pr.max, rows, this.profileBins);
+    if (!profile) return;
+    this.profile = profile;
+    const th = this.theme;
+    const maxWidth = plotWidth * 0.24;
+    const h = plotHeight / rows;
+    const outside = b.rects(th.profile);
+    const inside = b.rects(th.profileValue);
+    for (let k = 0; k < rows; k++) {
+      const w = (profile.bins[k] / profile.peak) * maxWidth;
+      if (w < 0.5) continue;
+      const y = plotHeight - (k + 1) * h;
+      (k >= profile.valueLow && k <= profile.valueHigh ? inside : outside).push(0, y, w, Math.max(1, h - 0.5));
+    }
+    const pocY = this.snap(plotHeight - (profile.poc + 0.5) * h);
+    b.lines(th.poc, 1 / this.pixelRatio, 2).push(0, pocY, plotWidth, pocY);
+  }
+
+  /** Heat layer: bin points into (bar, price row) cells and draw four intensity steps per side. */
+  private drawHeat(b: SceneBuilder, range: IndexRange, plotWidth: number, plotHeight: number): void {
+    const heat = this.heat;
+    if (!heat.length) return;
+    const data = this.data;
+    const step = this.barSeconds;
+    const fromTime = data.time(range.from);
+    const toTime = Math.min(data.time(range.to) + step, this.replay ? this.replay.time : Infinity);
+    // first point at or after the left edge (binary search)
+    let lo = 0;
+    let hi = heat.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (heat[mid].time < fromTime) lo = mid + 1;
+      else hi = mid;
+    }
+    const rowPx = 6;
+    const rows = Math.max(1, Math.ceil(plotHeight / rowPx));
+    const cells = this.heatCells;
+    cells.clear();
+    const pr = this.priceRange;
+    let peak = 0;
+    for (let i = lo; i < heat.length && heat[i].time < toTime; i++) {
+      const p = heat[i];
+      const y = priceToY(pr, plotHeight, p.price);
+      if (y < 0 || y >= plotHeight) continue;
+      let index = data.lowerBound(Math.floor(p.time / step) * step);
+      if (index >= data.size || data.time(index) > p.time) index--; // falls into a gap: attach to the bar before
+      if (index < range.from || index > range.to) continue;
+      const side = p.side === 'up' ? 1 : p.side === 'down' ? 2 : 0;
+      const key = ((index - range.from) * rows + Math.floor(y / rowPx)) * 3 + side;
+      const sum = (cells.get(key) ?? 0) + Math.abs(p.value);
+      cells.set(key, sum);
+      if (sum > peak) peak = sum;
+    }
+    if (!(peak > 0)) return;
+    const th = this.theme;
+    const rgb = [th.heatNeutral, th.heatUp, th.heatDown];
+    const alphas = [0.28, 0.48, 0.7, 0.95];
+    const batches = rgb.map((c) => alphas.map((a) => b.rects('rgba(' + c + ',' + a + ')')));
+    const w = clamp(this.vp.spacing, 5, 18);
+    cells.forEach((sum, key) => {
+      const side = key % 3;
+      const cell = (key - side) / 3;
+      const row = cell % rows;
+      const index = range.from + (cell - row) / rows;
+      // sqrt keeps small events visible next to a cascade
+      const level = Math.min(3, Math.floor(Math.sqrt(sum / peak) * 4));
+      const x = indexToX(this.vp, plotWidth, index);
+      batches[side][level].push(this.snap(x - w / 2), row * rowPx, w, rowPx - 1);
+    });
+  }
+
+  /** Summed heat values for one bar (used by the legend and exposed for tooltips). */
+  heatAt(index: number): { up: number; down: number; other: number } {
+    const out = { up: 0, down: 0, other: 0 };
+    const data = this.data;
+    if (index < 0 || index >= data.size || !this.heat.length) return out;
+    const from = data.time(index);
+    const to = index + 1 < data.size ? data.time(index + 1) : from + this.barSeconds;
+    const limit = this.replay ? Math.min(to, this.replay.time) : to;
+    const heat = this.heat;
+    let lo = 0;
+    let hi = heat.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (heat[mid].time < from) lo = mid + 1;
+      else hi = mid;
+    }
+    for (let i = lo; i < heat.length && heat[i].time < limit; i++) {
+      const v = Math.abs(heat[i].value);
+      if (heat[i].side === 'up') out.up += v;
+      else if (heat[i].side === 'down') out.down += v;
+      else out.other += v;
+    }
+    return out;
   }
 
   /** Missing intervals are drawn, not hidden: a dashed marker between the two bars around the hole. */
@@ -679,6 +859,30 @@ export class ChartModel {
     } else {
       b.text(parts[3] + '  ' + parts[4], x, y, color);
     }
+    if (this.heat.length && this.heatLabel) {
+      const sums = this.heatAt(index);
+      const fmt = (v: number): string => (v >= 100 ? v.toFixed(0) : v >= 1 ? v.toFixed(2) : v.toFixed(4));
+      const unit = this.heatUnit ? ' ' + this.heatUnit : '';
+      let lx = 10;
+      b.text(this.heatLabel, lx, 32, th.textMuted, { size: 10 });
+      lx += this.heatLabel.length * 10 * 0.6 + 10;
+      if (sums.down > 0) {
+        const t = 'long ' + fmt(sums.down) + unit;
+        b.text(t, lx, 32, th.down, { size: 10, bold: true });
+        lx += t.length * 10 * 0.62 + 10;
+      }
+      if (sums.up > 0) {
+        const t = 'short ' + fmt(sums.up) + unit;
+        b.text(t, lx, 32, th.up, { size: 10, bold: true });
+        lx += t.length * 10 * 0.62 + 10;
+      }
+      if (sums.other > 0) b.text(fmt(sums.other) + unit, lx, 32, th.warning, { size: 10, bold: true });
+      if (!sums.up && !sums.down && !sums.other) b.text('none in this bar', lx, 32, th.textMuted, { size: 10 });
+    }
     return b.end();
   }
+}
+
+function isHeatPoint(p: HeatPoint | null | undefined): p is HeatPoint {
+  return !!p && Number.isFinite(p.time) && Number.isFinite(p.price) && Number.isFinite(p.value);
 }

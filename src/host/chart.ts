@@ -10,6 +10,7 @@
 import { ChartModel } from '../core/chart-model.ts';
 import type { ChartModelOptions, CrosshairInfo, VisibleRangeInfo } from '../core/chart-model.ts';
 import type { Theme } from '../core/theme.ts';
+import type { HeatPoint } from '../core/profile.ts';
 import type { ReplayOptions } from '../core/replay.ts';
 import type { Bar, BarSource, Tick, Timeframe, UpdateResult, UTCSeconds } from '../core/types.ts';
 import { CanvasRenderer } from '../render/canvas-renderer.ts';
@@ -71,6 +72,12 @@ export interface Chart {
   fitContent(): void;
   setTheme(theme: Partial<Theme>): void;
   setTitle(title: string): void;
+  /** Show/hide the time-at-price profile (point of control + value area) of the visible range. */
+  setProfile(enabled: boolean): void;
+  /** Heat layer of (time, price, value) points — liquidations, own fills, signals. Null removes it. */
+  setHeat(points: readonly HeatPoint[] | null, options?: { label?: string; unit?: string }): void;
+  /** Append live heat points. */
+  addHeat(points: readonly HeatPoint[]): void;
   /** Bar-by-bar replay of history with no look-ahead. */
   readonly replay: ReplayControls;
   on<K extends keyof ChartEvents>(event: K, handler: (payload: ChartEvents[K]) => void): () => void;
@@ -498,7 +505,23 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
       model.setTitle(title);
       requestFrame();
     },
+    setProfile(enabled) {
+      if (!guard()) return;
+      model.setProfile(enabled);
+      requestFrame();
+    },
+    setHeat(points, opts) {
+      if (!guard()) return;
+      model.setHeat(points, opts);
+      requestFrame();
+    },
+    addHeat(points) {
+      if (!guard()) return;
+      model.addHeat(points);
+      requestFrame();
+    },
     on(event, handler) {
+      if (destroyed) return () => {}; // a dead chart must not hold on to callbacks
       const set = handlers[event] as Set<typeof handler>;
       set.add(handler);
       return () => {

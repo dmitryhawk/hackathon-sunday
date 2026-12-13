@@ -106,6 +106,13 @@ chart.on('visibleRange', (range) => {
   $('live').style.visibility = show ? 'visible' : 'hidden';
 });
 
+// ---- time-at-price profile
+$('profile').addEventListener('click', () => {
+  const on = !chart.model.profileEnabled;
+  chart.setProfile(on);
+  $('profile').setAttribute('aria-pressed', String(on));
+});
+
 // ---- replay
 const stage = $('stage');
 const replayButton = $('replay');

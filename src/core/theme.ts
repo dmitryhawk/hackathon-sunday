@@ -14,6 +14,14 @@ export interface Theme {
   warning: string;
   /** Tint for bars built locally from ticks (not yet confirmed by history). */
   provisional: string;
+  /** Time-at-price profile: bars outside / inside the value area, and the point-of-control line. */
+  profile: string;
+  profileValue: string;
+  poc: string;
+  /** Heat layer cells; the renderer gets four alpha steps derived from these RGB triplets. */
+  heatUp: string;
+  heatDown: string;
+  heatNeutral: string;
   fontSize: number;
 }
 
@@ -30,6 +38,12 @@ export const DARK_THEME: Theme = {
   labelText: '#f0f6fc',
   warning: '#d29922',
   provisional: '#58a6ff',
+  profile: 'rgba(88,166,255,0.13)',
+  profileValue: 'rgba(88,166,255,0.27)',
+  poc: '#d29922',
+  heatUp: '38,166,154',
+  heatDown: '239,83,80',
+  heatNeutral: '210,153,34',
   fontSize: 11,
 };
 
@@ -46,5 +60,11 @@ export const LIGHT_THEME: Theme = {
   labelText: '#ffffff',
   warning: '#9a6700',
   provisional: '#0969da',
+  profile: 'rgba(9,105,218,0.10)',
+  profileValue: 'rgba(9,105,218,0.22)',
+  poc: '#9a6700',
+  heatUp: '26,157,143',
+  heatDown: '224,67,63',
+  heatNeutral: '154,103,0',
   fontSize: 11,
 };
