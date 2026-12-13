@@ -627,8 +627,11 @@ function setPreparingReplay(on: boolean): void {
  * Start at once, fetch the detail in the background. Until it arrives the replay steps by whole
  * bars; when it arrives, candles start forming from the finer bars. A click never waits for the network.
  */
+let replayStartedAt = 0; // where the current replay began, so it can be watched again
+
 function startReplay(time: number): void {
   setPicking(false);
+  replayStartedAt = time;
   chart.replay.start(time);
   const detail = REPLAY_DETAIL[timeframe];
   if (!detail) return;
@@ -656,12 +659,13 @@ chart.on('replay', (state) => {
   replayButton.setAttribute('aria-pressed', String(state !== null));
   if (!state) return;
   $('rp-play').innerHTML = state.playing ? ICON_PAUSE : ICON_PLAY;
+  paintStepButton(state.done);
   $('rp-play').setAttribute('aria-label', state.playing ? 'Pause' : 'Play');
   const d = new Date(state.time * 1000);
   const pad = (n: number): string => String(n).padStart(2, '0');
   $('rp-clock').title = state.fine || timeframe === '1m' ? '' : 'No finer data for this stretch: each step reveals one whole ' + timeframe + ' bar';
   $('rp-clock').textContent = state.done
-    ? 'caught up with live'
+    ? 'End · reached the newest bar'
     : (state.fine || timeframe === '1m' ? '' : '▮ whole bars · ') +
       d.getDate() + ' ' + d.toLocaleString('en', { month: 'short' }) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
   $('rp-speed')
@@ -669,10 +673,32 @@ chart.on('replay', (state) => {
     .forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.speed) === state.speed)));
 });
 
+const ICON_STEP = '<svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true"><path d="M2 2l7 5-7 5V2z"/><rect x="10.2" y="2" width="1.8" height="10" rx=".6"/></svg>';
+const ICON_RESTART = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 8a5.5 5.5 0 1 0 1.7-4"/><path d="M2.3 2.2v2.9h2.9"/></svg>';
+
+/** At the end there is nothing left to step through: the step button turns into "watch again from the same bar". */
+function paintStepButton(done: boolean): void {
+  const b = $('rp-step');
+  if (b.dataset.mode === (done ? 'restart' : 'step')) return;
+  b.dataset.mode = done ? 'restart' : 'step';
+  b.innerHTML = done ? ICON_RESTART : ICON_STEP;
+  const label = done ? 'Watch again from the same bar' : 'Step forward (→)';
+  b.title = label;
+  b.setAttribute('aria-label', label);
+}
+
+function restartReplay(andPlay: boolean): void {
+  if (!replayStartedAt) return;
+  const speed = chart.replay.getState()?.speed;
+  startReplay(replayStartedAt);
+  if (andPlay) chart.replay.play(speed);
+}
+
 function togglePlay(): void {
   const state = chart.replay.getState();
   if (!state) return;
   if (state.playing) chart.replay.pause();
+  else if (state.done) restartReplay(true); // "play" at the end means "play it again"
   else chart.replay.play();
 }
 
@@ -683,6 +709,7 @@ replayButton.addEventListener('click', () => {
 $('rp-play').innerHTML = ICON_PLAY;
 $('rp-play').addEventListener('click', togglePlay);
 $('rp-step').addEventListener('click', () => {
+  if (chart.replay.getState()?.done) return restartReplay(false);
   chart.replay.pause();
   chart.replay.step();
 });
