@@ -94,7 +94,7 @@ export interface VisibleRangeInfo {
 
 /**
  * A measurement between two points. Anchored to TIME and PRICE, not pixels, so it stays put through
- * pan, zoom, resize and timeframe switches. `live` = the end follows the newest price.
+ * pan, zoom, resize and timeframe switches. `live` is reserved (always false): nothing moves on its own.
  */
 export interface Measurement {
   id: number;
@@ -629,22 +629,17 @@ export class ChartModel {
     this.overlayDirty = true;
   }
 
-  /** Pin the measurement being dragged. Releasing it on the last-price line makes it follow the live price. */
+  /** Pin the measurement being dragged, exactly where it was released. */
   endMeasure(): Measurement | null {
     const draft = this.draft;
     this.draft = null;
     this.overlayDirty = true;
     if (!draft || (draft.fromTime === draft.toTime && draft.fromPrice === draft.toPrice)) return null;
     draft.id = this.nextMeasureId++;
-    // A measurement keeps exactly the point the user released on. It becomes "live" (its end follows
-    // the newest price) only when released ON the last-price line of the newest bar — an explicit
-    // gesture, not a side effect of merely reaching the right edge.
-    const data = this.data;
-    const { plotHeight } = this.layout();
-    const lastClose = data.close(data.size - 1);
-    const distance = Math.abs(priceToY(this.priceRange, plotHeight, draft.toPrice) - priceToY(this.priceRange, plotHeight, lastClose));
-    draft.live = !this.replay && draft.toTime === data.lastTime && distance <= 10;
-    if (draft.live) draft.toPrice = lastClose;
+    // A measurement keeps exactly the two points the user chose. An earlier version made it follow
+    // the live price when it ended on the newest bar; users read that as the drawing "resetting",
+    // so nothing is implicit any more.
+    draft.live = false;
     this.measures.push(draft);
     this.invalidate();
     return draft;

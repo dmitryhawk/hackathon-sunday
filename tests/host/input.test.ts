@@ -394,60 +394,25 @@ test('measure: Shift+drag measures without the mode; a plain drag still pans; a 
   });
 });
 
-test('measure: released on the last-price line it is live and follows ticks; elsewhere on the newest bar it stays put', () => {
+test('measure: a measurement that ends on the newest bar stays exactly where it was released and never follows the price', () => {
   rig((r) => {
     r.chart.setMeasureMode(true);
-    const lastX = r.xOf(r.chart.model.data.size - 1);
     const model = r.chart.model;
-    // y of the last-price line: the pixel row whose price is closest to the newest close
-    const close0 = model.data.close(model.data.size - 1);
-    let lineY = 0;
-    let best = Infinity;
-    for (let y = 0; y < model.layout().plotHeight; y++) {
+    const lastX = r.xOf(model.data.size - 1);
+    const lastClose = model.data.close(model.data.size - 1);
+    for (const y of [60, 200, 330]) {
+      r.chart.clearMeasurements();
+      r.mouseDrag(lastX - 200, 150, lastX, y);
+      const m = r.chart.getMeasurements()[0];
+      assert.equal(m.live, false);
+      assert.equal(m.toTime, model.data.lastTime);
       model.setCrosshair({ x: lastX, y });
-      const d = Math.abs(model.crosshairInfo()!.price - close0);
-      if (d < best) {
-        best = d;
-        lineY = y;
-      }
+      near(m.toPrice, model.crosshairInfo()!.price, 1e-9, 'the end price is the released price');
+      const before = model.measureStats(m);
+      r.chart.pushTick({ time: T0 + 299 * 60 + 30, price: lastClose + 3 });
+      r.chart.pushTick({ time: T0 + 300 * 60 + 5, price: lastClose + 50 });
+      assert.deepEqual(model.measureStats(r.chart.getMeasurements()[0]), before, 'new ticks and bars do not change a pinned measurement');
     }
-
-    // Released on the newest bar but AWAY from the price line: stays exactly where the user put it.
-    const awayY = lineY > 150 ? lineY - 120 : lineY + 120;
-    r.mouseDrag(lastX - 200, 150, lastX, awayY);
-    const pinned = r.chart.getMeasurements()[0];
-    assert.equal(pinned.live, false, 'reaching the right edge alone must not snap the measurement to the live price');
-    model.setCrosshair({ x: lastX, y: awayY });
-    near(pinned.toPrice, model.crosshairInfo()!.price, 1e-9, 'the end price is the released price');
-    r.chart.clearMeasurements();
-
-    // Released ON the last-price line: live.
-    r.mouseDrag(lastX - 200, 150, lastX, lineY);
-    const m = r.chart.getMeasurements()[0];
-    assert.equal(m.live, true);
-    assert.equal(m.toTime, r.chart.model.data.lastTime);
-    const before = r.chart.model.measureStats(m)!;
-    const lastClose = r.chart.model.data.close(r.chart.model.data.size - 1);
-    near(before.change, lastClose - m.fromPrice, 1e-9, 'a live measurement ends at the last price, not at the pointer');
-
-    assert.equal(r.chart.pushTick({ time: T0 + 299 * 60 + 30, price: lastClose + 3 }), 'updated');
-    const afterTick = r.chart.model.measureStats(r.chart.getMeasurements()[0])!;
-    near(afterTick.change, before.change + 3, 1e-9);
-    assert.notEqual(afterTick.changePct, before.changePct);
-    assert.equal(afterTick.bars, before.bars);
-
-    assert.equal(r.chart.pushTick({ time: T0 + 300 * 60 + 5, price: lastClose + 5 }), 'appended');
-    const afterBar = r.chart.model.measureStats(r.chart.getMeasurements()[0])!;
-    assert.equal(afterBar.bars, before.bars + 1, 'a live measurement extends to the new bar');
-    near(afterBar.change, before.change + 5, 1e-9);
-
-    // one that ends earlier is frozen
-    r.mouseDrag(lastX - 400, 150, lastX - 300, 200);
-    const frozen = r.chart.getMeasurements()[1];
-    assert.equal(frozen.live, false);
-    const frozenStats = r.chart.model.measureStats(frozen);
-    r.chart.pushTick({ time: T0 + 300 * 60 + 9, price: lastClose + 9 });
-    assert.deepEqual(r.chart.model.measureStats(r.chart.getMeasurements()[1]), frozenStats);
   });
 });
 
