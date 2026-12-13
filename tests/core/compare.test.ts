@@ -132,7 +132,94 @@ test('compare in replay: bars after the replay clock are not drawn (whole-bar st
   near(pct(m, 'x'), 100);
 });
 
-// ---- open findings (reported to the owner of src/core; expected behaviour is asserted, hence `todo`) ----
+/** Polyline points of one comparison line in the scene: the endpoints of its segments, by x. */
+function linePoints(m: ChartModel, color: string): Map<number, number> {
+  const scene = frame(m);
+  const points = new Map<number, number>();
+  for (const cmd of scene.commands) {
+    if (cmd.type !== 'lines' || cmd.color !== color) continue;
+    for (let i = 0; i < cmd.count * 4; i += 4) {
+      points.set(Math.round(cmd.data[i] * 100) / 100, cmd.data[i + 1]);
+      points.set(Math.round(cmd.data[i + 2] * 100) / 100, cmd.data[i + 3]);
+    }
+  }
+  return points;
+}
+const segments = (m: ChartModel, color: string) => frame(m).commands.reduce((n, c) => n + (c.type === 'lines' && c.color === color ? c.count : 0), 0);
+
+test('compare: at the anchor every line passes through the main close; a proportional series tracks the main series exactly', () => {
+  const m = mount(100, (i) => 100 + 10 * Math.sin(i / 5));
+  m.setCompare([
+    { id: 'same', color: '#aa0001', bars: hourly(100, (i) => 3 * (100 + 10 * Math.sin(i / 5))) }, // main × 3
+    { id: 'up', color: '#aa0002', bars: hourly(100, (i) => 20 + i) },
+    { id: 'down', color: '#aa0003', bars: hourly(100, (i) => 900 - 4 * i) },
+  ]);
+  m.setCompareAnchor(T0 + 40 * H);
+  const ax = Math.round(m.compareAnchorX()! * 100) / 100;
+  const same = linePoints(m, '#aa0001'), up = linePoints(m, '#aa0002'), down = linePoints(m, '#aa0003');
+  assert.ok(same.has(ax) && up.has(ax) && down.has(ax), 'every line has a point on the anchor');
+  near(up.get(ax)!, same.get(ax)!, 1e-3);
+  near(down.get(ax)!, same.get(ax)!, 1e-3);
+  // away from the anchor the lines differ…
+  const far = [...same.keys()].sort((a, b) => b - a)[0];
+  assert.ok(Math.abs(up.get(far)! - same.get(far)!) > 5);
+  // …and the proportional one reports exactly the main series' change
+  near(pct(m, 'same'), m.getCompare().mainChangePct!, 1e-9);
+});
+
+test('compare: pan and zoom never change the percentages — only the anchor does (the newest bar stays on screen)', () => {
+  const m = mount(100, (i) => 100 + i);
+  m.setCompare([{ id: 'ETH', bars: hourly(100, (i) => 2000 + 10 * i) }, { id: 'SOL', bars: hourly(100, (i) => 150 - i / 2) }]);
+  m.setCompareAnchor(T0 + 30 * H);
+  const read = () => { frame(m); const c = m.getCompare(); return [c.mainChangePct, ...c.series.map((s) => s.changePct)]; };
+  const before = read();
+  near(before[1], (2990 / 2300 - 1) * 100); // hand calculation: ETH 2300 at the anchor, 2990 at the newest bar
+  near(before[2], ((150 - 99 / 2) / (150 - 15) - 1) * 100);
+  const plot = m.layout().plotWidth;
+  const lastX = () => plot - (m.getViewport().right - 99) * m.getViewport().spacing; // zoom around the newest bar keeps it on screen
+  for (const action of [() => m.zoomAt(lastX(), 3), () => m.zoomAt(lastX(), 0.4), () => m.panBy(-30), () => m.zoomAt(lastX(), 5), () => m.setSize(700, 300, 2), () => m.scalePriceBy(2)]) {
+    action();
+    assert.ok(m.visibleRangeInfo()!.toIndex === 99, 'precondition: the newest bar is still visible');
+    assert.deepEqual(read(), before);
+  }
+  assert.ok(m.compareAnchorX()! < 0, 'the anchor itself may be far off screen; the numbers still refer to it');
+  assert.equal(m.getCompare().anchor, T0 + 30 * H);
+  m.setCompareAnchor(T0 + 60 * H);
+  assert.notDeepEqual(read(), before);
+  near(read()[1], (2990 / 2600 - 1) * 100);
+});
+
+test('compare: scrolled back, the percentages describe the newest bar ON SCREEN, still from the same anchor', () => {
+  const m = mount(300, (i) => 100 + i);
+  m.setCompare([{ id: 'ETH', bars: hourly(300, (i) => 1000 + 10 * i) }]);
+  m.setCompareAnchor(T0 + 100 * H);
+  m.panBy(600);
+  frame(m);
+  const lastVisible = m.visibleRangeInfo()!.toIndex;
+  assert.ok(lastVisible < 299);
+  near(pct(m, 'ETH'), ((1000 + 10 * lastVisible) / 2000 - 1) * 100);
+  near(m.getCompare().mainChangePct, ((100 + lastVisible) / 200 - 1) * 100);
+});
+
+test('compare: a hole longer than 3 bars breaks the line; a shorter one is bridged with the last known value', () => {
+  const full = hourly(100, (i) => 50 + i);
+  const m = mount(100, () => 100);
+  m.setCompare([{ id: 'full', color: '#bb0001', bars: full }]);
+  m.setCompareAnchor(T0 + 30 * H);
+  const visible = () => { const r = m.visibleRangeInfo()!; return r.toIndex - r.fromIndex + 1; };
+  assert.equal(segments(m, '#bb0001'), visible() - 1, 'a complete series is one unbroken polyline');
+
+  m.setCompare([{ id: 'short-hole', color: '#bb0002', bars: full.filter((_, i) => i < 60 || i > 62) }]); // 3 bars missing
+  assert.equal(segments(m, '#bb0002'), visible() - 1, 'up to 3 missing bars are bridged');
+
+  m.setCompare([{ id: 'long-hole', color: '#bb0003', bars: full.filter((_, i) => i < 60 || i > 69) }]); // 10 bars missing
+  const broken = segments(m, '#bb0003');
+  assert.ok(broken < visible() - 1 - 5, `segments ${broken}: the line is interrupted instead of being drawn across the hole`);
+  assert.ok(broken > 0);
+  near(pct(m, 'long-hole'), ((50 + 99) / 80 - 1) * 100); // and resumes with real values after it
+});
+
+// ---- findings of the review: fixed ones are plain tests now, an open one is marked `todo` ----
 
 // [major] Same promise as the replay itself: no look-ahead. While a candle is forming minute by minute, the comparison
 // line already shows the FINAL close of that hour.
@@ -147,6 +234,19 @@ test('compare in replay: the line never shows a bar that has not closed yet (can
   near(pct(m, 'x'), 0);
   m.stepReplay(55); // the hour has closed
   near(pct(m, 'x'), 100);
+});
+
+// [minor] "The first call puts it at the left edge": the default anchor is the second visible bar, whose centre can lie a few
+// pixels LEFT of the plot when the first bar is only partly visible. The line is then not drawn and cannot be grabbed.
+test('compare: the default anchor line is inside the plot, where it can be seen and dragged', { todo: 'resetCompareAnchor() picks range.from + 1 without checking that its x is >= 0' }, () => {
+  const m = new ChartModel({ timeframe: '1h' });
+  m.setSize(800, 400, 1);
+  m.setData(hourly(300, (i) => 100 + i));
+  frame(m);
+  m.setCompare([{ id: 'E', bars: hourly(300, (i) => 2000 + 10 * i) }]);
+  frame(m);
+  const x = m.compareAnchorX()!;
+  assert.ok(x >= 0 && x <= m.layout().plotWidth, `anchor line at x=${x}`);
 });
 
 test('compare: an entry without bars is skipped, not thrown', () => {
