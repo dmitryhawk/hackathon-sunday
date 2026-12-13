@@ -7,7 +7,7 @@ No charting library, no framework: a DOM-free core, a Canvas renderer, a thin br
 
 *This image was produced by `npm run snapshot`: the DOM-free core builds a scene and a second, string-only renderer ([`src/render/svg-renderer.ts`](src/render/svg-renderer.ts)) turns it into SVG — no browser, no canvas. Data is synthetic.*
 
-- **Zero runtime dependencies** in `src/`. The library is one file: 46 kB minified, 17 kB gzipped (`dist/pulse-chart.min.js`).
+- **Zero runtime dependencies** in `src/`. The library is one file: 53 kB minified, 19 kB gzipped (`dist/pulse-chart.min.js`).
 - **Core without a browser.** `src/core` is type-checked without the DOM lib (`tsconfig.core.json`): using `document` there is a compile error.
 - **Live data done carefully.** History + ticks, duplicates, out-of-order and late ticks, holes, reconnects — each has one written rule and a test.
 - Why things are the way they are: [DECISIONS.md](DECISIONS.md). What the data vendor really sends: [docs/twelvedata-api.md](docs/twelvedata-api.md).
@@ -117,6 +117,8 @@ The chart follows its container through a `ResizeObserver`; there is nothing to 
 | `setProfile(enabled)` | Time-at-price profile of the visible range: point of control and value area. |
 | `setHeat(points \| null, { label?, unit? })` / `addHeat(points)` | Layer of your own `(time, price, value)` points — liquidations, fills, signals. |
 | `setMeasureMode(enabled)` / `getMeasurements()` / `clearMeasurements()` | Pinned measurements (Δ price, Δ %, bars, time) anchored to time and price. Shift+drag measures at any time; double-click removes one. |
+| `setCompare([{ id, bars, label?, color? }])` / `mergeCompare(id, bars)` / `pushCompareTick(id, tick)` | Comparison lines rebased to an anchor: every series is shown as % change since one moment. `[]` removes them. |
+| `setCompareAnchor(time)` / `getCompare()` | Move the 0% point (or drag its line); read the anchor and the % change of each series. |
 | `exportData({ range?, fields?, format? })` | Visible or all bars as CSV or JSON. |
 | `describe(range?)` | Plain-data summary of what is on screen (range, change, gaps, mode). |
 | `replay.start(time, { fineBars? })` / `step()` / `play(speed?)` / `pause()` / `stop()` / `getState()` | Bar-by-bar replay with no look-ahead. |
@@ -195,7 +197,7 @@ One vendor fact shaped these rules: Twelve Data's tick timestamps are rounded to
 
 | Part | Port effort | Why |
 |---|---|---|
-| `src/core/` (≈2,600 lines) | Transliterate to Dart 1:1. | Plain data and pure functions; no DOM, timers or network. The store is typed-array columns → `Float64List`. |
+| `src/core/` (≈2,900 lines) | Transliterate to Dart 1:1. | Plain data and pure functions; no DOM, timers or network. The store is typed-array columns → `Float64List`. |
 | Scene | Nothing to port — it is the contract. | A flat list of five commands in CSS pixels (below). |
 | `src/render/canvas-renderer.ts` (121 lines) | Rewrite as a `CustomPainter`. | One `switch` over the five commands: `drawRect`, `drawLine`, `TextPainter`, `clipRect`, `restore`. |
 | `src/host/chart.ts` | Rewrite with `GestureDetector` / `Listener`. | It only translates gestures into model intents (`panBy`, `zoomAt`, `setCrosshair`) and schedules a repaint when the model is dirty. |
@@ -234,6 +236,6 @@ src/feed/      types (contract), proxy, mock, chaos, random
 server/        index (HTTP + WS relay), twelvedata (vendor adapter), liquidations (OKX)
 demo/          index.html + main.ts, harness.html + harness.ts
 examples/      vanilla.html, embedded.html
-tests/         core/, feed/, host/, render/ — 139 tests, node --test (0 of them are `todo`: open findings of our own review, see tests/core/review-010.test.ts)
+tests/         core/, feed/, host/, render/ — 149 tests, node --test (3 of them are `todo`: open findings of our own review, each with the expected behaviour written down)
 docs/          twelvedata-api.md, liquidations.md   (in Russian: working notes of what was verified live)
 ```
