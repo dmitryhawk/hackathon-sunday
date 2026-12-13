@@ -18,6 +18,8 @@ let symbol = params.get('symbol') ?? 'BTC/USD';
 let timeframe: Timeframe = (params.get('tf') as Timeframe) in TIMEFRAMES ? (params.get('tf') as Timeframe) : '1m';
 let unsubscribe = (): void => {};
 let unsubscribeLiq = (): void => {};
+let unsubscribeCompare: (() => void)[] = [];
+const compareSet = new Set<string>();
 let liqOn = params.get('liq') !== '0';
 let generation = 0; // guards against responses that arrive after the user switched symbol/timeframe
 let loadingOlder = false;
@@ -58,6 +60,7 @@ async function load(): Promise<void> {
   }
 
   void loadLiquidations(gen);
+  void loadCompare(gen);
 
   let wasDown = false;
   unsubscribe = feed.subscribe(symbol, {
@@ -76,6 +79,27 @@ async function load(): Promise<void> {
       }
     },
   });
+}
+
+/** Comparison lines: same timeframe, their own history and live ticks, rebased by the chart at the anchor. */
+async function loadCompare(gen: number): Promise<void> {
+  unsubscribeCompare.forEach((stop) => stop());
+  unsubscribeCompare = [];
+  const ids = [...compareSet].filter((s) => s !== symbol);
+  $('compare').setAttribute('aria-pressed', String(ids.length > 0));
+  if (!ids.length) return chart.setCompare([]);
+  const results = await Promise.allSettled(ids.map((id) => feed.history({ symbol: id, timeframe, limit: 1000 })));
+  if (gen !== generation) return;
+  const series = [];
+  for (let i = 0; i < ids.length; i++) {
+    const r = results[i];
+    if (r.status === 'fulfilled' && r.value.length) series.push({ id: ids[i], bars: r.value });
+    else toast('No data for ' + ids[i] + ' on ' + timeframe);
+  }
+  chart.setCompare(series);
+  for (const s of series) {
+    unsubscribeCompare.push(feed.subscribe(s.id, { onTick: (t) => gen === generation && chart.pushCompareTick(s.id, t) }));
+  }
 }
 
 /**
@@ -116,6 +140,10 @@ async function backfill(gen: number): Promise<void> {
   try {
     const bars = await feed.history({ symbol, timeframe, from: from - TIMEFRAMES[timeframe] * 5, limit: 500 });
     if (gen === generation && bars.length) chart.mergeData(bars, 'backfill');
+    for (const c of chart.getCompare().series) {
+      const tail = await feed.history({ symbol: c.id, timeframe, from: from - TIMEFRAMES[timeframe] * 5, limit: 500 });
+      if (gen === generation && tail.length) chart.mergeCompare(c.id, tail);
+    }
   } catch {
     /* next reconnect or the periodic sync will retry */
   }
@@ -133,6 +161,10 @@ async function loadOlder(): Promise<void> {
     if (gen !== generation) return;
     if (!bars.length) noMoreHistory = true;
     else chart.mergeData(bars, 'history');
+    for (const c of chart.getCompare().series) {
+      const older = await feed.history({ symbol: c.id, timeframe, before: first, limit: 1000 });
+      if (gen === generation && older.length) chart.mergeCompare(c.id, older);
+    }
   } catch (err) {
     toast('Older history failed: ' + (err as Error).message, 'error');
   } finally {
@@ -144,6 +176,55 @@ chart.on('visibleRange', (range) => {
   if (range && range.barsBefore < 120 && !chart.replay.getState()) void loadOlder();
   const show = range && !range.atLiveEdge && !chart.replay.getState();
   $('live').style.visibility = show ? 'visible' : 'hidden';
+});
+
+// ---- compare
+const comparePanel = $('compare-panel');
+const compareButton = $('compare');
+let compareHintShown = false;
+
+function renderCompareChips(): void {
+  const host = $('cmp-symbols');
+  host.textContent = '';
+  for (const item of SYMBOLS) {
+    if (item.symbol === symbol) continue;
+    const b = document.createElement('button');
+    b.textContent = item.symbol;
+    b.setAttribute('aria-pressed', String(compareSet.has(item.symbol)));
+    b.addEventListener('click', () => {
+      if (compareSet.has(item.symbol)) compareSet.delete(item.symbol);
+      else compareSet.add(item.symbol);
+      b.setAttribute('aria-pressed', String(compareSet.has(item.symbol)));
+      void loadCompare(generation);
+      if (compareSet.size && !compareHintShown) {
+        compareHintShown = true;
+        toast('Drag the white anchor line to choose the 0% point.', 'ok');
+      }
+    });
+    host.appendChild(b);
+  }
+}
+
+function setCompareOpen(open: boolean): void {
+  comparePanel.dataset.open = String(open);
+  compareButton.setAttribute('aria-expanded', String(open));
+  if (open) renderCompareChips();
+}
+
+compareButton.addEventListener('click', () => setCompareOpen(comparePanel.dataset.open !== 'true'));
+$('cmp-anchor').addEventListener('click', () => {
+  const range = chart.model.visibleRangeInfo();
+  if (range) chart.setCompareAnchor(range.from);
+});
+document.addEventListener('pointerdown', (e) => {
+  const target = e.target as Node;
+  if (!comparePanel.contains(target) && !compareButton.contains(target)) setCompareOpen(false);
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  setCompareOpen(false);
+  setExportOpen(false);
 });
 
 // ---- measurements
@@ -409,6 +490,8 @@ for (const tf of Object.keys(TIMEFRAMES) as Timeframe[]) {
 const SYMBOLS: { symbol: string; name: string }[] = [
   { symbol: 'BTC/USD', name: 'Bitcoin' },
   { symbol: 'ETH/USD', name: 'Ethereum' },
+  { symbol: 'SOL/USD', name: 'Solana' },
+  { symbol: 'XRP/USD', name: 'XRP' },
 ];
 const dropdown = $('symbol');
 const dropdownButton = $<HTMLButtonElement>('symbol-button');
@@ -483,6 +566,7 @@ window.addEventListener('pagehide', () => {
   clearInterval(ageTimer);
   unsubscribe();
   unsubscribeLiq();
+  unsubscribeCompare.forEach((stop) => stop());
   feed.destroy();
   chart.destroy();
 });

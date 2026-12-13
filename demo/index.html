@@ -97,6 +97,7 @@
     </div>
     <span class="segmented" id="timeframes" role="group" aria-label="Timeframe"></span>
     <span class="spacer"></span>
+    <button id="compare" class="toggle" aria-pressed="false" aria-haspopup="dialog" aria-expanded="false" title="Overlay other instruments as % change from one anchor point you choose">Compare</button>
     <button id="measure" class="toggle" aria-pressed="false" title="Drag to measure. Measurements stay pinned through pan, zoom and timeframe changes; end one on the newest bar and it follows the live price. Double-click a measurement to remove it. Shift+drag measures at any time.">Measure</button>
     <button id="measure-clear" class="ghost-x" title="Remove all measurements" hidden>Clear</button>
     <button id="liq" class="toggle" aria-pressed="true" title="Liquidation events (forced closes on a perpetual-futures venue) drawn at the price and time they happened">Liquidations</button>
@@ -117,6 +118,12 @@
       <span class="clock" id="rp-clock"></span>
       <button class="ghost" id="rp-exit" title="Leave replay and return to live data">Exit to live</button>
     </div>
+  </div>
+  <div class="popover" id="compare-panel" role="dialog" aria-label="Compare instruments" data-open="false">
+    <h3>Compare</h3>
+    <p>Lines show each instrument's % change from one <b>anchor</b> — drag the white line on the chart to move the 0% point. Scrolling does not change the numbers.</p>
+    <div class="chips" id="cmp-symbols"></div>
+    <button id="cmp-anchor" class="wide">Put the anchor at the left edge of the screen</button>
   </div>
   <div class="popover" id="export-panel" role="dialog" aria-label="Export data" data-open="false">
     <h3>Export data</h3>
