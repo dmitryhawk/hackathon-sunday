@@ -1315,12 +1315,29 @@ export class ChartModel {
     const gaps = this.visibleGaps(range);
     if (!gaps.length) return;
     const th = this.theme;
-    const marks = b.lines(th.warning, 1 / this.pixelRatio, 4);
+    const data = this.data;
+    const step = this.barSeconds;
+    const lastTime = data.time(data.size - 1);
+    const missing = b.lines(th.warning, 1 / this.pixelRatio, 4);
+    const pending = b.lines(th.textMuted, 1 / this.pixelRatio, 2);
     for (const gap of gaps) {
+      // Two different situations look the same in the data:
+      //  - a hole right behind the bar being built from ticks, a few bars old at most: the vendor's
+      //    history simply has not published those bars yet. Expected; it closes on the next sync.
+      //  - any other hole: bars that should exist and do not.
+      // Only the second deserves a warning colour.
+      const awaitingHistory =
+        !this.replay && data.source(gap.afterIndex + 1) === 'live' && lastTime - gap.from <= step * 4;
       const x = this.snap(indexToX(this.vp, plotWidth, gap.afterIndex + 0.5));
-      marks.push(x, 0, x, plotHeight);
+      (awaitingHistory ? pending : missing).push(x, 0, x, plotHeight);
       if (this.vp.spacing >= 3) {
-        b.text(gap.missing + ' missing', x + 4, 10, th.warning, { size: 10 });
+        b.text(
+          awaitingHistory ? gap.missing + ' pending' : gap.missing + ' missing',
+          x + 4,
+          10,
+          awaitingHistory ? th.textMuted : th.warning,
+          { size: 10 },
+        );
       }
     }
   }
