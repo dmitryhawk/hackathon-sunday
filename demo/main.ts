@@ -185,31 +185,41 @@ chart.on('visibleRange', (range) => {
 const ICON_EXPAND = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2H2v4M10 2h4v4M6 14H2v-4M10 14h4v-4"/></svg>';
 const ICON_COLLAPSE = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 6h4V2M14 6h-4V2M2 10h4v4M14 10h-4v4"/></svg>';
 const fsButton = $('fs');
-const canFullscreen = typeof document.documentElement.requestFullscreen === 'function' && document.fullscreenEnabled !== false;
+// Feature detection alone is not trustworthy here: some iOS versions expose requestFullscreen and then
+// reject every call. So we try, and on ANY refusal fall back to the compact toolbar for good.
+let nativeFullscreen = typeof document.documentElement.requestFullscreen === 'function' && document.fullscreenEnabled !== false;
 
 function isExpanded(): boolean {
-  return canFullscreen ? document.fullscreenElement !== null : document.body.classList.contains('compact');
+  return document.fullscreenElement != null || document.body.classList.contains('compact');
 }
 
 function paintFsButton(): void {
   const on = isExpanded();
   fsButton.innerHTML = on ? ICON_COLLAPSE : ICON_EXPAND;
   fsButton.setAttribute('aria-pressed', String(on));
-  const label = on ? 'Exit full screen (F)' : canFullscreen ? 'Full screen (F)' : 'More room for the chart (F)';
+  const label = on ? 'Exit (F)' : nativeFullscreen ? 'Full screen (F)' : 'More room for the chart (F)';
   fsButton.title = label;
   fsButton.setAttribute('aria-label', label);
 }
 
+function toggleCompact(): void {
+  document.body.classList.toggle('compact');
+  paintFsButton();
+}
+
 async function toggleFullscreen(): Promise<void> {
-  if (!canFullscreen) {
-    document.body.classList.toggle('compact');
-    return paintFsButton();
-  }
+  if (document.body.classList.contains('compact')) return toggleCompact();
+  if (!nativeFullscreen) return toggleCompact();
   try {
     if (document.fullscreenElement) await document.exitFullscreen();
-    else await document.documentElement.requestFullscreen();
+    else {
+      await document.documentElement.requestFullscreen();
+      // Some browsers resolve without entering full screen: check that it really happened.
+      if (!document.fullscreenElement) throw new Error('not entered');
+    }
   } catch {
-    toast('Full screen is not allowed in this context');
+    nativeFullscreen = false;
+    toggleCompact();
   }
 }
 
