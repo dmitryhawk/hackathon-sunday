@@ -127,12 +127,76 @@ for (const tf of Object.keys(TIMEFRAMES) as Timeframe[]) {
   });
   tfBox.appendChild(b);
 }
-const select = $<HTMLSelectElement>('symbol');
-select.value = symbol;
-select.addEventListener('change', () => {
-  symbol = select.value;
+// Symbol picker: a small custom listbox instead of a native <select> (consistent look, keyboard support).
+const SYMBOLS: { symbol: string; name: string }[] = [
+  { symbol: 'BTC/USD', name: 'Bitcoin' },
+  { symbol: 'ETH/USD', name: 'Ethereum' },
+];
+const dropdown = $('symbol');
+const dropdownButton = $<HTMLButtonElement>('symbol-button');
+const menu = $('symbol-menu');
+let activeItem = 0;
+
+function renderMenu(): void {
+  menu.textContent = '';
+  SYMBOLS.forEach((item, i) => {
+    const li = document.createElement('li');
+    li.setAttribute('role', 'option');
+    li.setAttribute('aria-selected', String(item.symbol === symbol));
+    li.dataset.active = String(i === activeItem);
+    const label = document.createElement('span');
+    label.textContent = item.symbol;
+    const hint = document.createElement('small');
+    hint.textContent = item.name;
+    li.append(label, hint);
+    li.addEventListener('click', () => pickSymbol(i));
+    li.addEventListener('pointerenter', () => {
+      activeItem = i;
+      renderMenu();
+    });
+    menu.appendChild(li);
+  });
+  $('symbol-label').textContent = symbol;
+}
+
+function setMenuOpen(open: boolean): void {
+  dropdown.dataset.open = String(open);
+  dropdownButton.setAttribute('aria-expanded', String(open));
+  if (open) {
+    activeItem = Math.max(0, SYMBOLS.findIndex((s) => s.symbol === symbol));
+    renderMenu();
+  }
+}
+
+function pickSymbol(index: number): void {
+  const next = SYMBOLS[index];
+  setMenuOpen(false);
+  if (!next || next.symbol === symbol) return;
+  symbol = next.symbol;
+  renderMenu();
   void load();
+}
+
+dropdownButton.addEventListener('click', () => setMenuOpen(dropdown.dataset.open !== 'true'));
+dropdown.addEventListener('keydown', (e) => {
+  const open = dropdown.dataset.open === 'true';
+  if (e.key === 'Escape') setMenuOpen(false);
+  else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    if (!open) return setMenuOpen(true);
+    activeItem = (activeItem + (e.key === 'ArrowDown' ? 1 : SYMBOLS.length - 1)) % SYMBOLS.length;
+    renderMenu();
+  } else if (e.key === 'Enter' && open) {
+    e.preventDefault();
+    pickSymbol(activeItem);
+  }
 });
+document.addEventListener('pointerdown', (e) => {
+  if (!dropdown.contains(e.target as Node)) setMenuOpen(false);
+});
+if (!SYMBOLS.some((s) => s.symbol === symbol)) SYMBOLS.push({ symbol, name: '' });
+renderMenu();
+
 $('live').addEventListener('click', () => chart.scrollToLive());
 
 window.addEventListener('pagehide', () => {

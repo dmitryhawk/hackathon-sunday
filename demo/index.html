@@ -10,9 +10,28 @@
     body { display: flex; flex-direction: column; }
     .bar { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-bottom: 1px solid #1b212b; flex-wrap: wrap; }
     .bar .spacer { flex: 1; }
-    button, select { font: inherit; color: inherit; background: #161b22; border: 1px solid #2a313c; border-radius: 6px; padding: 5px 10px; cursor: pointer; }
-    button:hover, select:hover { border-color: #58a6ff; }
-    button[aria-pressed="true"] { background: #1f6feb; border-color: #1f6feb; color: #fff; }
+    button { font: inherit; color: inherit; background: #161b22; border: 1px solid #2a313c; border-radius: 8px; padding: 6px 12px; cursor: pointer; transition: border-color .12s, background .12s; }
+    button:hover { border-color: #3d4654; }
+    button:focus-visible { outline: 2px solid #58a6ff; outline-offset: 1px; }
+
+    /* Segmented control: one track, the active segment is a raised pill. */
+    .segmented { display: inline-flex; padding: 3px; gap: 2px; background: #161b22; border: 1px solid #2a313c; border-radius: 10px; }
+    .segmented button { border: 0; background: transparent; border-radius: 7px; padding: 5px 13px; min-width: 42px; color: #7d8590; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .segmented button:hover { color: #c9d1d9; }
+    .segmented button[aria-pressed="true"] { background: #2a313c; color: #f0f6fc; box-shadow: 0 1px 2px rgba(0,0,0,.35); }
+
+    /* Custom dropdown (no native <select>). */
+    .dropdown { position: relative; }
+    .dropdown > button { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; color: #f0f6fc; }
+    .dropdown > button svg { transition: transform .15s; opacity: .7; }
+    .dropdown[data-open="true"] > button { border-color: #58a6ff; }
+    .dropdown[data-open="true"] > button svg { transform: rotate(180deg); }
+    .menu { position: absolute; top: calc(100% + 6px); left: 0; min-width: 190px; margin: 0; padding: 5px; list-style: none; background: #161b22; border: 1px solid #2a313c; border-radius: 10px; box-shadow: 0 12px 32px rgba(0,0,0,.5); z-index: 20; opacity: 0; transform: translateY(-4px); pointer-events: none; transition: opacity .12s, transform .12s; }
+    .dropdown[data-open="true"] .menu { opacity: 1; transform: none; pointer-events: auto; }
+    .menu li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 10px; border-radius: 7px; cursor: pointer; }
+    .menu li small { color: #7d8590; }
+    .menu li:hover, .menu li[data-active="true"] { background: #21262d; }
+    .menu li[aria-selected="true"] { color: #58a6ff; font-weight: 600; }
     .status { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 999px; background: #161b22; border: 1px solid #2a313c; font-variant-numeric: tabular-nums; }
     .dot { width: 8px; height: 8px; border-radius: 50%; background: #7d8590; }
     .status[data-state="live"] .dot { background: #26a69a; }
@@ -27,11 +46,14 @@
 </head>
 <body>
   <div class="bar">
-    <select id="symbol" aria-label="Symbol">
-      <option>BTC/USD</option>
-      <option>ETH/USD</option>
-    </select>
-    <span id="timeframes" role="group" aria-label="Timeframe"></span>
+    <div class="dropdown" id="symbol" data-open="false">
+      <button type="button" id="symbol-button" aria-haspopup="listbox" aria-expanded="false">
+        <span id="symbol-label">BTC/USD</span>
+        <svg width="10" height="6" viewBox="0 0 10 6" fill="none" aria-hidden="true"><path d="M1 1l4 4 4-4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <ul class="menu" id="symbol-menu" role="listbox" aria-label="Symbol"></ul>
+    </div>
+    <span class="segmented" id="timeframes" role="group" aria-label="Timeframe"></span>
     <span class="spacer"></span>
     <button id="live" title="Jump to the newest bar">Live ⟶</button>
     <span class="status" id="status" data-state="connecting"><span class="dot"></span><span id="status-text">connecting</span></span>
