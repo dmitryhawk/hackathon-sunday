@@ -1,4 +1,20 @@
 /** Public entry point of the library. Everything a consumer may import is re-exported from here. */
+export { createChart } from './host/chart.ts';
+export type { Chart, ChartOptions, ChartEvents } from './host/chart.ts';
+
+// Platform-independent core: usable without a browser (tests, server-side analysis, other renderers).
+export { ChartModel } from './core/chart-model.ts';
+export type { ChartModelOptions, CrosshairInfo, VisibleRangeInfo, Layout } from './core/chart-model.ts';
+export { BarStore, findGaps } from './core/bar-store.ts';
+export type { Gap } from './core/bar-store.ts';
+export { DARK_THEME, LIGHT_THEME } from './core/theme.ts';
+export type { Theme } from './core/theme.ts';
+export type { Scene, Command } from './core/scene.ts';
 export type { Bar, Tick, Timeframe, UTCSeconds, BarSource, UpdateResult } from './core/types.ts';
 export { TIMEFRAMES, timeframeSeconds, alignToTimeframe } from './core/types.ts';
+
+// Rendering backend (swap this to port the chart to another platform).
+export { CanvasRenderer } from './render/canvas-renderer.ts';
+
+// Feed contract (data adapters live outside the chart).
 export type { Feed, FeedHandlers, FeedStatus, FeedState, HistoryRequest } from './feed/types.ts';

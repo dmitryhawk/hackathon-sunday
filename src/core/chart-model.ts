@@ -1,0 +1,611 @@
+/**
+ * ChartModel — all chart state and behaviour, with zero platform dependencies.
+ *
+ * It owns: the bar store, the viewport (two numbers), the plot size, the crosshair position.
+ * It exposes: intent methods (setData, applyTick, panBy, zoomAt, …) and two scene builders.
+ * It does not know about canvas, DOM events, timers or the network — a host feeds it inputs
+ * and asks for scenes when `mainDirty` / `overlayDirty` are set.
+ *
+ * Two scenes instead of one: the main scene (grid, candles, axes) changes on data/pan/zoom;
+ * the overlay (crosshair, legend) changes on every pointer move. Keeping them apart means
+ * hovering never re-draws candles.
+ */
+import { BarStore, findGaps } from './bar-store.ts';
+import type { Gap } from './bar-store.ts';
+import {
+  clamp,
+  clampViewport,
+  indexToX,
+  padRange,
+  panBy,
+  priceTicks,
+  priceToY,
+  timeTicks,
+  visibleRange,
+  xToIndex,
+  yToPrice,
+  zoomAt,
+} from './scales.ts';
+import type { IndexRange, PriceRange, Viewport } from './scales.ts';
+import { SceneBuilder } from './scene.ts';
+import type { Scene } from './scene.ts';
+import { DARK_THEME } from './theme.ts';
+import type { Theme } from './theme.ts';
+import { autoDecimals, formatClock, formatDay, formatFull, formatMonth, formatPrice } from './time-format.ts';
+import { TIMEFRAMES } from './types.ts';
+import type { Bar, BarSource, Tick, Timeframe, UpdateResult, UTCSeconds } from './types.ts';
+
+export interface ChartModelOptions {
+  timeframe?: Timeframe;
+  theme?: Partial<Theme>;
+  /** Empty space (in bars) kept to the right of the last bar when following live data. */
+  rightMarginBars?: number;
+  /** Initial pixels per bar. */
+  barSpacing?: number;
+  /** Display timezone as an offset from UTC, minutes. Default 0 (UTC). */
+  timezoneOffsetMinutes?: number;
+  /** Decimals for price labels. Default: derived from the price level. */
+  pricePrecision?: number;
+  /** Cap on stored bars (oldest dropped first). */
+  maxBars?: number;
+  /** Text shown top-left before the OHLC legend, e.g. "BTC/USD". */
+  title?: string;
+  /**
+   * Gaps longer than this many seconds are treated as normal market closures (weekends, nights)
+   * and are not flagged. 0 = every missing interval is flagged (right for 24/7 markets).
+   */
+  sessionGapSeconds?: number;
+}
+
+export interface Layout {
+  width: number;
+  height: number;
+  plotWidth: number;
+  plotHeight: number;
+  axisWidth: number;
+  axisHeight: number;
+}
+
+export interface CrosshairInfo {
+  index: number;
+  time: UTCSeconds;
+  price: number;
+  bar: Bar;
+  x: number;
+  y: number;
+}
+
+export interface VisibleRangeInfo {
+  fromIndex: number;
+  toIndex: number;
+  from: UTCSeconds;
+  to: UTCSeconds;
+  /** Bars that exist to the left of the view — when this gets small, load more history. */
+  barsBefore: number;
+  /** True when the newest bar is on screen (the chart is following live data). */
+  atLiveEdge: boolean;
+}
+
+const AXIS_HEIGHT = 26;
+const MIN_AXIS_WIDTH = 56;
+
+export class ChartModel {
+  readonly store: BarStore;
+
+  timeframe: Timeframe;
+  theme: Theme;
+  title: string;
+
+  width = 0;
+  height = 0;
+  pixelRatio = 1;
+
+  mainDirty = true;
+  overlayDirty = true;
+
+  private vp: Viewport;
+  private readonly rightMargin: number;
+  private readonly initialSpacing: number;
+  private tzOffset: number;
+  private precision: number | undefined;
+  private sessionGap: number;
+
+  private axisWidth = MIN_AXIS_WIDTH;
+  private priceRange: PriceRange = { min: 0, max: 1 };
+  private crosshair: { x: number; y: number } | null = null;
+
+  private readonly mainBuilder = new SceneBuilder();
+  private readonly overlayBuilder = new SceneBuilder();
+
+  constructor(options: ChartModelOptions = {}) {
+    this.store = new BarStore({ maxBars: options.maxBars });
+    this.timeframe = options.timeframe ?? '1m';
+    this.theme = { ...DARK_THEME, ...options.theme };
+    this.title = options.title ?? '';
+    this.rightMargin = options.rightMarginBars ?? 6;
+    this.initialSpacing = options.barSpacing ?? 8;
+    this.tzOffset = options.timezoneOffsetMinutes ?? 0;
+    this.precision = options.pricePrecision;
+    this.sessionGap = options.sessionGapSeconds ?? 0;
+    this.vp = { spacing: this.initialSpacing, right: 0 };
+  }
+
+  // ------------------------------------------------------------- geometry
+
+  get barSeconds(): number {
+    return TIMEFRAMES[this.timeframe];
+  }
+
+  layout(): Layout {
+    const axisWidth = Math.min(this.axisWidth, Math.max(0, this.width - 40));
+    const axisHeight = Math.min(AXIS_HEIGHT, Math.max(0, this.height - 20));
+    return {
+      width: this.width,
+      height: this.height,
+      plotWidth: Math.max(0, this.width - axisWidth),
+      plotHeight: Math.max(0, this.height - axisHeight),
+      axisWidth,
+      axisHeight,
+    };
+  }
+
+  /** Called by the host on mount and on every container resize. The right edge stays anchored. */
+  setSize(width: number, height: number, pixelRatio = 1): void {
+    width = Math.max(0, Math.floor(width));
+    height = Math.max(0, Math.floor(height));
+    if (width === this.width && height === this.height && pixelRatio === this.pixelRatio) return;
+    this.width = width;
+    this.height = height;
+    this.pixelRatio = pixelRatio > 0 ? pixelRatio : 1;
+    this.setViewport(this.vp);
+  }
+
+  // ----------------------------------------------------------------- data
+
+  /**
+   * Replace the series. With `timeframe` this is a timeframe switch: the moment that was in the
+   * centre of the screen stays in the centre, so the user does not lose their place.
+   */
+  setData(bars: readonly Bar[], options: { timeframe?: Timeframe; keepPosition?: boolean } = {}): void {
+    const hadData = this.store.size > 0;
+    const keep = hadData && (options.keepPosition ?? options.timeframe !== undefined);
+    const { plotWidth } = this.layout();
+    const wasLive = this.isAtLiveEdge();
+    const centreTime = keep ? this.timeAtX(plotWidth / 2) : undefined;
+
+    if (options.timeframe) this.timeframe = options.timeframe;
+    this.store.setAll(bars, 'history');
+    this.axisWidth = MIN_AXIS_WIDTH;
+
+    if (keep && !wasLive && centreTime !== undefined && this.store.size > 0) {
+      const index = this.store.lowerBound(centreTime);
+      this.setViewport({ spacing: this.vp.spacing, right: index + plotWidth / 2 / this.vp.spacing });
+    } else {
+      this.setViewport({ spacing: hadData ? this.vp.spacing : this.initialSpacing, right: this.liveRight() });
+    }
+    this.invalidate();
+  }
+
+  /** Merge more bars (older history, a backfill after reconnect, corrections). The view does not jump. */
+  mergeBars(bars: readonly Bar[], source: BarSource = 'history'): number {
+    let accepted = 0;
+    this.mutate(() => {
+      accepted = this.store.merge(bars, source);
+    });
+    return accepted;
+  }
+
+  /** Apply one complete (or in-progress) bar from a feed that already aggregates. */
+  applyBar(bar: Bar, source: BarSource = 'live'): UpdateResult {
+    let result: UpdateResult = 'ignored';
+    this.mutate(() => {
+      result = this.store.upsert(bar, source);
+    });
+    return result;
+  }
+
+  /** Apply one raw price tick; candles of the current timeframe are built here. */
+  applyTick(tick: Tick): UpdateResult {
+    let result: UpdateResult = 'ignored';
+    this.mutate(() => {
+      result = this.store.applyTick(tick, this.barSeconds);
+    });
+    return result;
+  }
+
+  clear(): void {
+    this.store.clear();
+    this.invalidate();
+  }
+
+  /**
+   * Run a store mutation and keep the picture stable:
+   * - at the live edge the view follows the newest bar (distance to the right edge is preserved);
+   * - scrolled back into history, the bar under the right edge stays where it is even if bars
+   *   were inserted before it (older history, out-of-order data) — no layout jump.
+   */
+  private mutate(change: () => void): void {
+    const store = this.store;
+    const sizeBefore = store.size;
+    const versionBefore = store.version;
+    const atLive = this.isAtLiveEdge();
+    const anchorIndex = sizeBefore ? clamp(Math.round(this.vp.right), 0, sizeBefore - 1) : 0;
+    const anchorTime = sizeBefore ? store.time(anchorIndex) : undefined;
+    const anchorOffset = this.vp.right - anchorIndex;
+
+    change();
+    if (store.version === versionBefore) return;
+
+    if (sizeBefore === 0) {
+      this.setViewport({ spacing: this.vp.spacing, right: this.liveRight() });
+    } else if (atLive) {
+      this.setViewport({ spacing: this.vp.spacing, right: this.vp.right + (store.size - sizeBefore) });
+    } else if (anchorTime !== undefined && store.size !== sizeBefore) {
+      this.setViewport({ spacing: this.vp.spacing, right: store.lowerBound(anchorTime) + anchorOffset });
+    }
+    this.invalidate();
+  }
+
+  // ----------------------------------------------------------- navigation
+
+  panBy(dxPixels: number): void {
+    this.setViewport(panBy(this.vp, dxPixels));
+  }
+
+  /** Zoom around pixel x (plot coordinates). factor > 1 zooms in. */
+  zoomAt(x: number, factor: number): void {
+    const { plotWidth } = this.layout();
+    // At the live edge, anchor zoom to the newest bar so it does not drift off-screen.
+    const anchorX = clamp(x, 0, plotWidth);
+    this.setViewport(zoomAt(this.vp, plotWidth, anchorX, factor));
+  }
+
+  /** Jump back to the newest bar with the default right margin. */
+  scrollToLive(): void {
+    this.setViewport({ spacing: this.vp.spacing, right: this.liveRight() });
+  }
+
+  /** Default zoom, newest bar in view. */
+  resetView(): void {
+    this.setViewport({ spacing: this.initialSpacing, right: this.store.size - 1 + this.rightMargin });
+  }
+
+  /** Show the whole series. */
+  fitContent(): void {
+    const { plotWidth } = this.layout();
+    const n = Math.max(1, this.store.size + this.rightMargin);
+    this.setViewport({ spacing: plotWidth / n, right: this.store.size - 1 + this.rightMargin });
+  }
+
+  isAtLiveEdge(): boolean {
+    return this.store.size === 0 || this.vp.right >= this.store.size - 1;
+  }
+
+  getViewport(): Viewport {
+    return { spacing: this.vp.spacing, right: this.vp.right };
+  }
+
+  setViewport(vp: Viewport): void {
+    const { plotWidth } = this.layout();
+    const next = clampViewport(vp, plotWidth, this.store.size);
+    if (next.spacing === this.vp.spacing && next.right === this.vp.right && !this.mainDirty) {
+      return;
+    }
+    this.vp = next;
+    this.invalidate();
+  }
+
+  visibleRangeInfo(): VisibleRangeInfo | null {
+    const { plotWidth } = this.layout();
+    const range = visibleRange(this.vp, plotWidth, this.store.size);
+    if (!range) return null;
+    return {
+      fromIndex: range.from,
+      toIndex: range.to,
+      from: this.store.time(range.from),
+      to: this.store.time(range.to),
+      barsBefore: range.from,
+      atLiveEdge: this.isAtLiveEdge(),
+    };
+  }
+
+  private liveRight(): number {
+    return this.store.size - 1 + this.rightMargin;
+  }
+
+  private timeAtX(x: number): UTCSeconds | undefined {
+    if (!this.store.size) return undefined;
+    const { plotWidth } = this.layout();
+    const i = clamp(Math.round(xToIndex(this.vp, plotWidth, x)), 0, this.store.size - 1);
+    return this.store.time(i);
+  }
+
+  // ------------------------------------------------------------ crosshair
+
+  /** Pointer position in chart (CSS px) coordinates, or null to hide. */
+  setCrosshair(point: { x: number; y: number } | null): void {
+    const prev = this.crosshair;
+    if (prev === point) return;
+    if (prev && point && prev.x === point.x && prev.y === point.y) return;
+    this.crosshair = point;
+    this.overlayDirty = true;
+  }
+
+  /** What is under the crosshair: snapped bar + price at the pointer. Null when hidden or off the plot. */
+  crosshairInfo(): CrosshairInfo | null {
+    const point = this.crosshair;
+    if (!point || !this.store.size) return null;
+    const { plotWidth, plotHeight } = this.layout();
+    if (point.x < 0 || point.x > plotWidth || point.y < 0 || point.y > plotHeight) return null;
+    const index = clamp(Math.round(xToIndex(this.vp, plotWidth, point.x)), 0, this.store.size - 1);
+    const bar = this.store.bar(index);
+    if (!bar) return null;
+    return {
+      index,
+      time: bar.time,
+      price: yToPrice(this.priceRange, plotHeight, point.y),
+      bar,
+      x: indexToX(this.vp, plotWidth, index),
+      y: point.y,
+    };
+  }
+
+  // -------------------------------------------------------------- options
+
+  setTheme(theme: Partial<Theme>): void {
+    this.theme = { ...this.theme, ...theme };
+    this.invalidate();
+  }
+
+  setTitle(title: string): void {
+    this.title = title;
+    this.overlayDirty = true;
+  }
+
+  invalidate(): void {
+    this.mainDirty = true;
+    this.overlayDirty = true;
+  }
+
+  // --------------------------------------------------------------- scenes
+
+  private decimals(): number {
+    if (this.precision !== undefined) return this.precision;
+    const n = this.store.size;
+    return autoDecimals(n ? this.store.close(n - 1) : 1);
+  }
+
+  /** Snap a CSS-pixel coordinate to the device pixel grid so 1px lines stay crisp on any DPR. */
+  private snap(v: number): number {
+    return Math.round(v * this.pixelRatio) / this.pixelRatio;
+  }
+
+  buildMainScene(): Scene {
+    const b = this.mainBuilder;
+    const th = this.theme;
+    const store = this.store;
+    const L = this.layout();
+    const { plotWidth, plotHeight } = L;
+    b.begin(L.width, L.height);
+    this.mainDirty = false;
+
+    b.rects(th.background).push(0, 0, L.width, L.height);
+    const range = visibleRange(this.vp, plotWidth, store.size);
+    if (!range || plotWidth <= 0 || plotHeight <= 0) {
+      b.text(store.size ? '' : 'No data', L.width / 2, L.height / 2, th.textMuted, { align: 'center' });
+      return b.end();
+    }
+
+    // Auto-scale: the price axis always fits exactly what is on screen.
+    const raw = store.priceRange(range.from, range.to) ?? { min: 0, max: 1 };
+    this.priceRange = padRange(raw, 0.08);
+    const pr = this.priceRange;
+    const decimals = this.decimals();
+    const px = 1 / this.pixelRatio;
+
+    // The axis only ever grows while a dataset is shown: a longer label must not shift the plot back and forth.
+    const widest = Math.max(formatPrice(pr.max, decimals).length, formatPrice(pr.min, decimals).length);
+    const wanted = Math.ceil(widest * th.fontSize * 0.62) + 18;
+    if (wanted > this.axisWidth) {
+      this.axisWidth = wanted;
+      this.mainDirty = true; // geometry changed: the host draws one more frame with the new layout
+    }
+
+    // --- grid
+    const pTicks = priceTicks(pr, plotHeight);
+    const tTicks = timeTicks(store, this.vp, plotWidth, range, this.barSeconds, this.tzOffset);
+    const grid = b.lines(th.grid, px);
+    for (const v of pTicks.values) {
+      const y = this.snap(priceToY(pr, plotHeight, v));
+      grid.push(0, y, plotWidth, y);
+    }
+    for (const t of tTicks) {
+      const x = this.snap(indexToX(this.vp, plotWidth, t.index));
+      if (x >= 0 && x <= plotWidth) grid.push(x, 0, x, plotHeight);
+    }
+
+    // --- candles
+    b.clip(0, 0, plotWidth, plotHeight);
+    this.drawGaps(b, range, plotWidth, plotHeight);
+    this.drawCandles(b, range, plotWidth, plotHeight);
+    b.unclip();
+
+    // --- axes
+    const axis = b.lines(th.axisLine, px);
+    axis.push(this.snap(plotWidth), 0, this.snap(plotWidth), L.height);
+    axis.push(0, this.snap(plotHeight), L.width, this.snap(plotHeight));
+
+    const labelDecimals = Math.max(Math.min(decimals, pTicks.decimals), 0);
+    for (const v of pTicks.values) {
+      const y = priceToY(pr, plotHeight, v);
+      if (y < 8 || y > plotHeight - 6) continue;
+      b.text(formatPrice(v, Math.max(labelDecimals, pTicks.decimals)), plotWidth + 8, y, th.textMuted);
+    }
+    for (const t of tTicks) {
+      const x = indexToX(this.vp, plotWidth, t.index);
+      if (x < 24 || x > plotWidth - 24) continue;
+      const label =
+        t.unit === 'clock'
+          ? formatClock(t.time, this.tzOffset)
+          : t.unit === 'day'
+            ? formatDay(t.time, this.tzOffset)
+            : formatMonth(t.time, this.tzOffset);
+      b.text(label, x, plotHeight + L.axisHeight / 2, t.major ? th.text : th.textMuted, {
+        align: 'center',
+        bold: t.major,
+      });
+    }
+
+    // --- last price line + label
+    const last = store.size - 1;
+    const lastClose = store.close(last);
+    const lastUp = lastClose >= store.open(last);
+    const ly = priceToY(pr, plotHeight, lastClose);
+    if (ly >= 0 && ly <= plotHeight) {
+      const color = lastUp ? th.up : th.down;
+      b.lines(color, px, 3).push(0, this.snap(ly), plotWidth, this.snap(ly));
+      b.text(formatPrice(lastClose, decimals), plotWidth + 8, ly, '#ffffff', {
+        background: color,
+        padX: 5,
+        padY: 3,
+        bold: true,
+      });
+    }
+    return b.end();
+  }
+
+  private drawCandles(b: SceneBuilder, range: IndexRange, plotWidth: number, plotHeight: number): void {
+    const store = this.store;
+    const th = this.theme;
+    const dpr = this.pixelRatio;
+    const pr = this.priceRange;
+    const spacing = this.vp.spacing;
+
+    // Body width in whole device pixels, odd so the wick is centred exactly.
+    let bodyDev = Math.floor(spacing * 0.72 * dpr);
+    if (bodyDev % 2 === 0) bodyDev -= 1;
+    const drawBodies = bodyDev >= 3;
+    const wickDev = Math.max(1, Math.round(dpr));
+    const half = Math.floor(bodyDev / 2);
+
+    const upWicks = b.rects(th.up);
+    const downWicks = b.rects(th.down);
+    const upBodies = drawBodies ? b.rects(th.up) : upWicks;
+    const downBodies = drawBodies ? b.rects(th.down) : downWicks;
+
+    for (let i = range.from; i <= range.to; i++) {
+      const o = store.open(i);
+      const c = store.close(i);
+      const up = c >= o;
+      const centreDev = Math.round(indexToX(this.vp, plotWidth, i) * dpr);
+      const yHigh = Math.round(priceToY(pr, plotHeight, store.high(i)) * dpr);
+      const yLow = Math.round(priceToY(pr, plotHeight, store.low(i)) * dpr);
+      (up ? upWicks : downWicks).push(
+        (centreDev - Math.floor(wickDev / 2)) / dpr,
+        yHigh / dpr,
+        wickDev / dpr,
+        Math.max(1, yLow - yHigh) / dpr,
+      );
+      if (drawBodies) {
+        const yOpen = Math.round(priceToY(pr, plotHeight, o) * dpr);
+        const yClose = Math.round(priceToY(pr, plotHeight, c) * dpr);
+        const top = Math.min(yOpen, yClose);
+        (up ? upBodies : downBodies).push(
+          (centreDev - half) / dpr,
+          top / dpr,
+          bodyDev / dpr,
+          Math.max(1, Math.abs(yClose - yOpen)) / dpr,
+        );
+      }
+    }
+  }
+
+  /** Missing intervals are drawn, not hidden: a dashed marker between the two bars around the hole. */
+  private drawGaps(b: SceneBuilder, range: IndexRange, plotWidth: number, plotHeight: number): void {
+    const gaps = this.visibleGaps(range);
+    if (!gaps.length) return;
+    const th = this.theme;
+    const marks = b.lines(th.warning, 1 / this.pixelRatio, 4);
+    for (const gap of gaps) {
+      const x = this.snap(indexToX(this.vp, plotWidth, gap.afterIndex + 0.5));
+      marks.push(x, 0, x, plotHeight);
+      if (this.vp.spacing >= 3) {
+        b.text(gap.missing + ' missing', x + 4, 10, th.warning, { size: 10 });
+      }
+    }
+  }
+
+  visibleGaps(range?: IndexRange | null): Gap[] {
+    const r = range ?? visibleRange(this.vp, this.layout().plotWidth, this.store.size);
+    if (!r) return [];
+    return findGaps(this.store, this.barSeconds, Math.max(0, r.from - 1), r.to, this.sessionGap);
+  }
+
+  buildOverlayScene(): Scene {
+    const b = this.overlayBuilder;
+    const th = this.theme;
+    const store = this.store;
+    const L = this.layout();
+    const { plotWidth, plotHeight } = L;
+    b.begin(L.width, L.height);
+    this.overlayDirty = false;
+    if (!store.size || plotWidth <= 0 || plotHeight <= 0) return b.end();
+
+    const decimals = this.decimals();
+    const info = this.crosshairInfo();
+    const px = 1 / this.pixelRatio;
+
+    if (info) {
+      const x = this.snap(info.x);
+      const y = this.snap(info.y);
+      const cross = b.lines(th.crosshair, px, 4);
+      if (x >= 0 && x <= plotWidth) cross.push(x, 0, x, plotHeight);
+      cross.push(0, y, plotWidth, y);
+      b.text(formatPrice(info.price, decimals), plotWidth + 8, y, th.labelText, {
+        background: th.labelBackground,
+        padX: 5,
+        padY: 3,
+      });
+      const withClock = this.barSeconds < 86400;
+      b.text(
+        formatFull(info.time, this.tzOffset, withClock),
+        clamp(x, 60, Math.max(60, plotWidth - 60)),
+        plotHeight + L.axisHeight / 2,
+        th.labelText,
+        { align: 'center', background: th.labelBackground, padX: 6, padY: 3 },
+      );
+    }
+
+    // Legend: the hovered bar, or the newest one when nothing is hovered.
+    const index = info ? info.index : store.size - 1;
+    const o = store.open(index);
+    const c = store.close(index);
+    const prev = index > 0 ? store.close(index - 1) : o;
+    const change = prev !== 0 ? ((c - prev) / prev) * 100 : 0;
+    const color = c >= o ? th.up : th.down;
+    const parts = [
+      'O ' + formatPrice(o, decimals),
+      'H ' + formatPrice(store.high(index), decimals),
+      'L ' + formatPrice(store.low(index), decimals),
+      'C ' + formatPrice(c, decimals),
+      (change >= 0 ? '+' : '') + change.toFixed(2) + '%',
+    ];
+    let x = 10;
+    const y = 14;
+    const charW = th.fontSize * 0.62;
+    if (this.title) {
+      const head = this.title + ' · ' + this.timeframe;
+      b.text(head, x, y, th.text, { bold: true, size: th.fontSize + 1 });
+      x += head.length * (th.fontSize + 1) * 0.62 + 14;
+    }
+    if (plotWidth > 420) {
+      for (const part of parts) {
+        b.text(part, x, y, color);
+        x += part.length * charW + 12;
+      }
+    } else {
+      b.text(parts[3] + '  ' + parts[4], x, y, color);
+    }
+    return b.end();
+  }
+}
