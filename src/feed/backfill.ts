@@ -39,12 +39,26 @@ export interface BackfillOptions {
   sessionGapSeconds?: number;
 }
 
+export interface BackfillRunOptions {
+  /**
+   * "The stream was down until this moment" (seconds UTC, normally the current time). Pass it right after a
+   * reconnect: at that instant no tick has arrived yet, so the store shows no hole — the hole only appears
+   * when the first tick opens a fresh bar. With `until` the request runs from the tail up to now regardless.
+   */
+  until?: UTCSeconds;
+}
+
 /**
  * Decide what to fetch. Pure apart from `tries`, which counts attempts per hole (keyed by the hole's start time)
  * so that a hole the vendor really does not have is not requested forever.
  * Returns null when the store is empty, 'reload' when the range is too large to patch.
  */
-export function planBackfill(store: BarStore, stepSeconds: number, tries: Map<UTCSeconds, number>, options: BackfillOptions = {}): BackfillPlan | 'reload' | null {
+export function planBackfill(
+  store: BarStore,
+  stepSeconds: number,
+  tries: Map<UTCSeconds, number>,
+  options: BackfillOptions & BackfillRunOptions = {},
+): BackfillPlan | 'reload' | null {
   const last = store.lastTime;
   if (last === undefined || !(stepSeconds > 0)) return null;
   const tailBars = options.tailBars ?? 5;
@@ -60,9 +74,14 @@ export function planBackfill(store: BarStore, stepSeconds: number, tries: Map<UT
     from = Math.min(from, gap.from - stepSeconds); // one bar before the hole, so the edges are re-confirmed too
     break; // the oldest one; everything newer falls inside the same request
   }
-  const limit = Math.ceil((last - from) / stepSeconds) + 2;
+  // Normally up to the newest bar we hold; after a reconnect up to "now", where bars exist that we never saw.
+  let before = last + stepSeconds;
+  if (options.until !== undefined && Number.isFinite(options.until)) {
+    before = Math.max(before, (Math.floor(options.until / stepSeconds) + 1) * stepSeconds);
+  }
+  const limit = Math.ceil((before - from) / stepSeconds) + 2;
   if (limit > (options.maxBars ?? 5000)) return 'reload';
-  return { from, before: last + stepSeconds, limit: Math.max(50, limit), hole };
+  return { from, before, limit: Math.max(50, limit), hole };
 }
 
 export interface BackfillTarget {
@@ -78,18 +97,18 @@ export type BackfillResult =
   | { kind: 'empty' }; // nothing in the store yet
 
 /**
- * A reusable hole closer for one series. Call `run()` after every `reconnecting → live` transition and on a
- * slow timer (history lags the stream by a couple of bars); call `reset()` when the series is replaced.
+ * A reusable hole closer for one series. Call `run(…, { until: now })` after every `reconnecting → live`
+ * transition and plain `run()` on a slow timer (history lags the stream by a couple of bars); call `reset()` when the series is replaced.
  * `run()` rejects only when `feed.history()` rejects; the store is untouched in that case.
  */
 export function createBackfill(feed: Feed, target: BackfillTarget, options: BackfillOptions = {}) {
   const tries = new Map<UTCSeconds, number>();
   let generation = 0;
   return {
-    async run(symbol: string, timeframe: Timeframe): Promise<BackfillResult> {
+    async run(symbol: string, timeframe: Timeframe, runOptions: BackfillRunOptions = {}): Promise<BackfillResult> {
       const step = TIMEFRAMES[timeframe];
       const mine = generation;
-      const plan = planBackfill(target.store, step, tries, options);
+      const plan = planBackfill(target.store, step, tries, { ...options, ...runOptions });
       if (plan === null) return { kind: 'empty' };
       if (plan === 'reload') return { kind: 'reload' };
       const bars = await feed.history({ symbol, timeframe, from: plan.from, before: plan.before, limit: plan.limit });

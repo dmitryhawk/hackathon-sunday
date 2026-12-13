@@ -168,3 +168,42 @@ test('reset() during a request: bars of the previous series are not merged into 
   assert.ok(result.kind === 'merged' && result.changed === 0);
   assert.equal(s.model.store.version, version);
 });
+
+test('plan: `until` extends the request to "now" even though the store shows no hole yet', () => {
+  const store = storeOf(range(0, 100)); // last bar 99; the connection was down for 40 minutes; no tick yet
+  const plain = planBackfill(store, 60, new Map());
+  assert.ok(plain && plain !== 'reload');
+  assert.equal(plain.before, T0 + 100 * 60, 'without `until` the request ends at what we already have');
+  const plan = planBackfill(store, 60, new Map(), { until: T0 + 140 * 60 + 12 });
+  assert.ok(plan && plan !== 'reload');
+  assert.equal(plan.from, T0 + 94 * 60);
+  assert.equal(plan.before, T0 + 141 * 60, 'includes the bar in progress at `until`');
+  assert.ok(plan.limit >= 47);
+  assert.equal(planBackfill(store, 60, new Map(), { until: T0 + 20_000 * 60 }), 'reload', 'away for two weeks');
+  const stale = planBackfill(store, 60, new Map(), { until: T0 }); // a clock behind the data changes nothing
+  assert.ok(stale && stale !== 'reload');
+  assert.equal(stale.before, T0 + 100 * 60);
+});
+
+test('reconnect race: backfill that runs BEFORE the first tick still closes the outage when given `until`', async () => {
+  const s = session();
+  s.model.setData(await s.feed.history({ symbol: 'BTC/USD', timeframe: '1m', limit: 300 }));
+  s.feed.subscribe('BTC/USD', { onTick: (t) => s.model.applyTick(t) });
+  s.run(90);
+  s.feed.disconnect();
+  s.run(25 * 60);
+  s.feed.reconnect(); // ← status is 'live', but not a single tick has been delivered yet
+  assert.equal(s.holes().length, 0, 'the store cannot know about the outage at this instant');
+
+  // what a consumer gets without `until`: a tail sync that sees nothing wrong…
+  const naive = await s.backfill.run('BTC/USD', '1m');
+  assert.ok(naive.kind === 'merged' && naive.requested.hole === null);
+  const sizeAfterNaive = s.model.store.size;
+
+  // …and with it: the whole outage is fetched at once
+  const result = await s.backfill.run('BTC/USD', '1m', { until: s.clock.ms / 1000 });
+  assert.ok(result.kind === 'merged' && result.changed >= 24, JSON.stringify(result));
+  assert.ok(s.model.store.size >= sizeAfterNaive + 24);
+  s.run(5); // now the ticks arrive: they land on the bar that is already there
+  assert.deepEqual(s.holes(), [], 'no hole ever becomes visible');
+});

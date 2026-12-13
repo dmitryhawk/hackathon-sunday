@@ -11,6 +11,7 @@ import { createChart, findGaps, TIMEFRAMES } from '../src/index.ts';
 import type { Chart, Timeframe, UpdateResult } from '../src/index.ts';
 import { withChaos } from '../src/feed/chaos.ts';
 import type { ChaosFeed, ChaosOptions } from '../src/feed/chaos.ts';
+import { createBackfill } from '../src/feed/backfill.ts';
 import { createMockFeed } from '../src/feed/mock.ts';
 import { createProxyFeed } from '../src/feed/proxy.ts';
 import type { LiquidationEvent, LiquidationSource } from '../src/feed/proxy.ts';
@@ -30,6 +31,7 @@ let chart: Chart | null = null;
 let feed: HarnessFeed | null = null;
 let unsubscribe = (): void => {};
 let unsubscribeLiq = (): void => {};
+let holes: ReturnType<typeof createBackfill> | null = null;
 let liqOn = false;
 let liqSeen = 0;
 let generation = 0; // async results from a previous chart/feed are ignored
@@ -136,6 +138,8 @@ function create(): void {
   backfills = 0;
   feed = makeFeed();
   chart = createChart($('chart'), { timeframe, title: `${SYMBOL} · ${source}`, timezoneOffsetMinutes: -new Date().getTimezoneOffset() });
+  const c = chart;
+  holes = createBackfill(feed, { store: c.model.store, merge: (bars, from) => c.mergeData(bars, from) });
   lifecycleRuns++;
   void load();
   renderStats();
@@ -149,6 +153,7 @@ function destroy(): void {
   unsubscribeLiq = () => {};
   feed?.destroy();
   feed = null;
+  holes = null;
   chart?.destroy();
   chart = null;
   setStatus('closed', 'no feed');
@@ -160,6 +165,7 @@ async function load(): Promise<void> {
   const f = feed;
   const c = chart;
   if (!f || !c) return;
+  holes?.reset(); // a new series: forget attempt counters, ignore requests in flight
   unsubscribe();
   setStatus('connecting', 'loading history');
   try {
@@ -182,7 +188,7 @@ async function load(): Promise<void> {
       if (status.state === 'reconnecting') wasDown = true;
       if (status.state === 'live' && wasDown) {
         wasDown = false;
-        void backfill(gen);
+        void backfill(gen, true);
         void loadLiquidations(); // the heat layer has the same hole as the candles
       }
     },
@@ -217,18 +223,27 @@ async function loadLiquidations(): Promise<void> {
   }
 }
 
-/** After a reconnect the stream does not replay what was missed: fetch the tail and merge it. */
-async function backfill(gen: number): Promise<void> {
+/**
+ * After a reconnect the stream does not replay what was missed, and the first ticks have already put a fresh bar
+ * to the right of the hole — so the hole itself is requested (src/feed/backfill.ts), however wide it is.
+ */
+async function backfill(gen: number, afterReconnect = false): Promise<void> {
   const f = feed;
   const c = chart;
-  const from = c?.model.store.lastTime;
-  if (!f || !c || from === undefined) return;
+  if (!f || !c || !holes) return;
   try {
-    const bars = await f.history({ symbol: SYMBOL, timeframe, from: from - TIMEFRAMES[timeframe] * 5, limit: 500 });
+    // Right after a reconnect no tick has arrived yet, so the store shows no hole: ask up to "now" explicitly.
+    const result = await holes.run(SYMBOL, timeframe, afterReconnect ? { until: Date.now() / 1000 } : {});
     if (gen !== generation) return;
-    const merged = c.mergeData(bars, 'backfill');
+    if (result.kind === 'reload') {
+      toast('Away too long to patch: reloading history', 'ok');
+      return void load();
+    }
+    if (result.kind !== 'merged') return;
     backfills++;
-    toast(`Reconnected: backfilled ${bars.length} bars (${merged} changed)`, 'ok');
+    if (!afterReconnect && result.changed === 0) return; // the quiet periodic sync has nothing to announce
+    const minutes = Math.round((result.requested.before - result.requested.from) / 60);
+    toast(`${afterReconnect ? 'Reconnected' : 'Sync'}: asked for ${minutes} min of history, ${result.received} bars received, ${result.changed} changed, ${result.holesLeft} hole(s) left`, result.holesLeft ? 'warn' : 'ok');
   } catch (err) {
     if (gen === generation) toast('Backfill failed: ' + (err as Error).message, 'error');
   }
@@ -342,8 +357,11 @@ for (const tf of HARNESS_TIMEFRAMES) {
 }
 
 const statsTimer = setInterval(renderStats, 500);
+// History is authoritative and may lag the stream: re-sync the tail once a minute, like the demo does.
+const syncTimer = setInterval(() => { if (feed?.connected) void backfill(generation); }, 60_000);
 window.addEventListener('pagehide', () => {
   clearInterval(statsTimer);
+  clearInterval(syncTimer);
   listeners.abort();
   destroy();
 }, { once: true });
