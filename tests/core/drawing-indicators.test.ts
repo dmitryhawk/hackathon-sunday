@@ -313,7 +313,7 @@ test('indicators: period longer than the data → no line, no crash; garbage spe
   assert.doesNotThrow(() => m.buildOverlayScene());
   assert.ok(!texts(m.buildOverlayScene()).some((t) => /NaN|undefined/.test(t)), 'the legend does not print NaN');
 
-  const garbage = [null, undefined, 5, 'sma', {}, { type: 'rsi', period: 14 }, { type: 'sma' }, { type: 'sma', period: 0 }, { type: 'sma', period: -3 }, { type: 'ema', period: NaN }, { type: 'ema', period: '9' }, { type: 'bollinger', period: Infinity }] as never[];
+  const garbage = [null, undefined, 5, 'sma', {}, { type: 'stochastic', period: 14 }, { type: 'sma' }, { type: 'sma', period: 0 }, { type: 'sma', period: -3 }, { type: 'ema', period: NaN }, { type: 'ema', period: '9' }, { type: 'bollinger', period: Infinity }] as never[];
   assert.doesNotThrow(() => m.setIndicators(garbage));
   assert.deepEqual(m.getIndicators(), []);
   assert.doesNotThrow(() => m.setIndicators(null as never));
