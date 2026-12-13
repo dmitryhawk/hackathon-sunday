@@ -1,5 +1,5 @@
-// Behaviour changed after checking on a real phone: no accidental price-axis stretch with one finger,
-// "pending" vs "missing" hole markers, and the wording of the legend for a candle built from ticks.
+// Behaviour settled after checking on a real phone: the price axis stretches with a finger, a mouse or a pen
+// (a touch-only exception was tried and reverted), "pending" vs "missing" hole markers, and the wording of the legend for a candle built from ticks.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createChart } from '../../src/index.ts';
@@ -44,7 +44,7 @@ test('price axis: a vertical drag on the axis switches to a manual scale with a 
   }
 });
 
-test('price axis: the manual scale stays reachable on touch through the wheel/pinch path and resets by double-tap on the axis', () => {
+test('price axis: a manual scale set through the model resets by a double-click / double-tap on the axis', () => {
   const env = installFakeDom();
   try {
     const chart = createChart(env.container as unknown as HTMLElement, { timeframe: '1m' });
