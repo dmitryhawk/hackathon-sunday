@@ -21,6 +21,7 @@ RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 COPY server ./server
 COPY src ./src
 COPY --from=build /app/demo ./demo
+COPY examples ./examples
 COPY --from=build /app/dist ./dist
 USER node
 EXPOSE 8080

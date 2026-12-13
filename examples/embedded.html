@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pulse Chart — several charts, different containers, an iframe</title>
+  <style>
+    html, body { margin: 0; background: #0e1116; color: #c9d1d9; font: 13px/1.5 system-ui, sans-serif; }
+    main { max-width: 1100px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; grid-template-columns: 2fr 1fr; }
+    figure { margin: 0; border: 1px solid #1b212b; border-radius: 10px; overflow: hidden; background: #0e1116; }
+    figcaption { padding: 8px 12px; border-bottom: 1px solid #1b212b; color: #7d8590; }
+    .wide { grid-column: 1 / -1; }
+    .box { position: relative; }
+    #a { height: 320px; }
+    #b { height: 200px; }
+    #c { height: 200px; resize: both; overflow: hidden; min-width: 160px; min-height: 120px; max-width: 100%; }
+    iframe { display: block; width: 100%; height: 260px; border: 0; }
+    @media (max-width: 720px) { main { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <main>
+    <figure class="wide"><figcaption>Chart A — dark theme, 1m, follows its container</figcaption><div class="box" id="a"></div></figure>
+    <figure><figcaption>Chart B — light theme, 5m, independent state</figcaption><div class="box" id="b"></div></figure>
+    <figure><figcaption>Chart C — drag the corner: the container resizes, the chart follows</figcaption><div class="box" id="c"></div></figure>
+    <figure class="wide"><figcaption>Chart D — inside an &lt;iframe&gt; (vanilla.html), its own document and its own copy of the library</figcaption><iframe src="vanilla.html?embed" title="Pulse Chart in an iframe"></iframe></figure>
+  </main>
+
+  <script src="../dist/pulse-chart.iife.js"></script>
+  <script>
+    // Each chart owns its state: nothing is shared through globals, so any number can live on one page.
+    function series(step, count, start) {
+      var bars = [], price = start, now = Math.floor(Date.now() / 1000 / step) * step;
+      for (var i = count - 1; i >= 0; i--) {
+        var open = price, close = open * (1 + (Math.random() - 0.5) * 0.004);
+        bars.push({ time: now - i * step, open: open, close: close,
+                    high: Math.max(open, close) * 1.001, low: Math.min(open, close) * 0.999 });
+        price = close;
+      }
+      return bars;
+    }
+
+    var specs = [
+      { id: 'a', options: { timeframe: '1m', title: 'A · 1m' }, step: 60, start: 48000 },
+      { id: 'b', options: { timeframe: '5m', title: 'B · 5m', theme: PulseChart.LIGHT_THEME }, step: 300, start: 2600 },
+      { id: 'c', options: { timeframe: '1m', title: 'C · resizable' }, step: 60, start: 1.08 }
+    ];
+    var charts = specs.map(function (spec) {
+      var chart = PulseChart.createChart(document.getElementById(spec.id), spec.options);
+      var bars = series(spec.step, 400, spec.start);
+      chart.setData(bars);
+      return { chart: chart, price: bars[bars.length - 1].close };
+    });
+
+    var timer = setInterval(function () {
+      charts.forEach(function (c) {
+        c.price *= 1 + (Math.random() - 0.5) * 0.0006;
+        c.chart.pushTick({ time: Date.now() / 1000, price: c.price });
+      });
+    }, 500);
+
+    window.addEventListener('pagehide', function () {
+      clearInterval(timer);
+      charts.forEach(function (c) { c.chart.destroy(); });
+    });
+  </script>
+</body>
+</html>

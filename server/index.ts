@@ -5,7 +5,7 @@
  *   GET /api/history?symbol&timeframe&…   → { bars: Bar[] }
  *   GET /api/liquidations?symbol[&from]   → { source, events } — liquidation events (OKX perps; see liquidations.ts)
  *   WS  /ws                               → tick relay: ONE upstream connection for all browser clients
- *   everything else                       → static files from demo/
+ *   everything else                       → static files: demo/ at /, examples/ at /examples/, library builds at /dist/
  *
  * Why a proxy at all: (1) the Twelve Data key stays in this process (env TWELVEDATA_API_KEY) and never
  * reaches the browser; (2) a key allows only 3 WebSocket connections, so three open tabs would kick each
@@ -210,20 +210,34 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
     }
   }
 
+  /**
+   * Static files. `/` is demo/, `/examples/` is examples/, and `/dist/…` falls back from demo/dist (page bundles)
+   * to dist/ (the library builds the examples load with a plain <script> tag).
+   */
+  function staticCandidates(rel: string): { root: string; file: string }[] {
+    const under = (root: string, path: string) => ({ root, file: normalize(join(root, path)) });
+    if (rel === '/examples' || rel.startsWith('/examples/')) return [under(join(ROOT, 'examples'), rel.slice('/examples'.length))];
+    const candidates = [under(staticDir, rel)];
+    if (rel.startsWith('/dist/')) candidates.push(under(join(ROOT, 'dist'), rel.slice('/dist'.length)));
+    return candidates;
+  }
+
   async function handleStatic(pathname: string, res: ServerResponse, head: boolean): Promise<void> {
     let rel: string;
     try { rel = decodeURIComponent(pathname); } catch { res.writeHead(400).end(); return; }
     if (rel.includes('\0')) { res.writeHead(400).end(); return; }
-    let file = normalize(join(staticDir, rel));
-    if (file !== staticDir && !file.startsWith(staticDir + sep)) { res.writeHead(403).end(); return; }
-    try {
-      if ((await stat(file)).isDirectory()) file = join(file, 'index.html');
-      const body = await readFile(file);
-      res.writeHead(200, { 'Content-Type': MIME[extname(file).toLowerCase()] ?? 'application/octet-stream', 'Cache-Control': 'no-cache', 'Content-Length': body.length });
-      res.end(head ? undefined : body);
-    } catch {
-      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Not found');
+    for (const { root, file: candidate } of staticCandidates(rel)) {
+      if (candidate !== root && !candidate.startsWith(root + sep)) { res.writeHead(403).end(); return; }
+      try {
+        let file = candidate;
+        if ((await stat(file)).isDirectory()) file = join(file, 'index.html');
+        const body = await readFile(file);
+        res.writeHead(200, { 'Content-Type': MIME[extname(file).toLowerCase()] ?? 'application/octet-stream', 'Cache-Control': 'no-cache', 'Content-Length': body.length });
+        res.end(head ? undefined : body);
+        return;
+      } catch { /* try the next root */ }
     }
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Not found');
   }
 
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {

@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pulse Chart — vanilla example (no build step, no server)</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #0e1116; color: #c9d1d9; font: 13px/1.4 system-ui, sans-serif; }
+    body { display: flex; flex-direction: column; }
+    header { display: flex; gap: 8px; align-items: center; padding: 8px 10px; border-bottom: 1px solid #1b212b; }
+    header span { flex: 1; color: #7d8590; }
+    button { font: inherit; color: inherit; background: #161b22; border: 1px solid #2a313c; border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+    button:disabled { opacity: .45; cursor: default; }
+    #chart { flex: 1; min-height: 0; position: relative; }
+  </style>
+</head>
+<body>
+  <header>
+    <span id="note">Plain &lt;script&gt; tag, synthetic data, nothing else.</span>
+    <button id="create" type="button">Create</button>
+    <button id="destroy" type="button">Destroy</button>
+  </header>
+  <div id="chart"></div>
+
+  <!-- The whole library: one file, global `PulseChart`. Build it once with `npm run build`. -->
+  <script src="../dist/pulse-chart.iife.js"></script>
+  <script>
+    var chart = null, timer = null, price = 100;
+
+    function makeBars(count) {
+      var bars = [], now = Math.floor(Date.now() / 60000) * 60;   // open time of the current minute, UTC seconds
+      for (var i = count - 1; i >= 0; i--) {
+        var open = price, close = open + (Math.random() - 0.5) * 2;
+        bars.push({ time: now - i * 60, open: open, close: close,
+                    high: Math.max(open, close) + Math.random(), low: Math.min(open, close) - Math.random() });
+        price = close;
+      }
+      return bars;
+    }
+
+    function create() {
+      if (chart) return;
+      chart = PulseChart.createChart(document.getElementById('chart'), { timeframe: '1m', title: 'DEMO' });
+      chart.setData(makeBars(500));                               // history
+      timer = setInterval(function () {                           // live: raw ticks, the chart builds the candles
+        price += (Math.random() - 0.5) * 0.6;
+        chart.pushTick({ time: Date.now() / 1000, price: price });
+      }, 250);
+      sync();
+    }
+
+    function destroy() {
+      if (!chart) return;
+      clearInterval(timer);                                       // your timer is yours to stop…
+      chart.destroy();                                            // …everything the chart created is removed here
+      chart = null;
+      sync();
+    }
+
+    function sync() {
+      document.getElementById('create').disabled = !!chart;
+      document.getElementById('destroy').disabled = !chart;
+    }
+
+    document.getElementById('create').addEventListener('click', create);
+    document.getElementById('destroy').addEventListener('click', destroy);
+    if (new URLSearchParams(location.search).has('embed')) document.querySelector('header').style.display = 'none';
+    create();
+  </script>
+</body>
+</html>

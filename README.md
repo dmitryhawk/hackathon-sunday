@@ -1,25 +1,228 @@
 # Pulse Chart
 
-A lean real-time charting library written from scratch for the Twelve Data hackathon.
-No charting dependencies, no framework: a DOM-free core, a Canvas renderer and a thin browser host.
+A real-time candlestick charting library written from scratch for the Twelve Data hackathon.
+No charting library, no framework: a DOM-free core, a Canvas renderer, a thin browser host.
 
-## Layout
+- **Zero runtime dependencies** in `src/`. The library is one file: 38 kB minified, 14 kB gzipped (`dist/pulse-chart.min.js`).
+- **Core without a browser.** `src/core` is type-checked without the DOM lib (`tsconfig.core.json`): using `document` there is a compile error.
+- **Live data done carefully.** History + ticks, duplicates, out-of-order and late ticks, holes, reconnects — each has one written rule and a test.
+- Why things are the way they are: [DECISIONS.md](DECISIONS.md). What the data vendor really sends: [docs/twelvedata-api.md](docs/twelvedata-api.md).
+
+## Layers
+
+```
+ Feed (your data)            ── bars, ticks ──▶  chart.setData / pushTick / mergeData
+                                                         │
+ src/core   ChartModel ─ BarStore ─ scales ─ replay ─ profile      no DOM, no timers, no network
+                │  builds
+                ▼
+            Scene = [ rects | lines | text | clip | unclip ]       plain data, CSS pixels
+                │  executed by
+                ▼
+ src/render CanvasRenderer (121 lines)                             the only file a port must rewrite
+                ▲
+ src/host   createChart(): pointer / wheel / keyboard / resize, on-demand frames, destroy()
+```
 
 | Path | What | DOM? |
 |---|---|---|
-| `src/core/` | bar store, update rules, time/price scales, viewport state, scene building | no (compiled without the DOM lib) |
-| `src/render/` | executes scene primitives on Canvas2D | yes |
-| `src/host/` | pointer/touch/wheel input, resize, frame loop, `destroy()` | yes |
-| `src/feed/` | data adapters (Twelve Data via proxy, mock, chaos) — the chart does not depend on them | — |
-| `server/` | tiny proxy that keeps the API key off the client | — |
-| `demo/` | demo page and test harness | — |
+| `src/core/` | bar store and update rules, time/price scales, viewport, replay, profile, export, scene building | no |
+| `src/render/` | executes scene commands on Canvas2D | yes |
+| `src/host/` | input, resize, frame scheduling, `destroy()` | yes |
+| `src/feed/` | data adapters: server proxy, deterministic mock, chaos wrapper — the chart does not depend on them | — |
+| `server/` | small Node server: keeps the API key off the client, relays ticks, serves the demo | — |
+| `demo/`, `examples/` | demo page, chaos harness, no-build examples | — |
 
-## Develop
+## Quick start
 
 ```bash
-npm install
-npm run dev        # http://localhost:5173
-npm run typecheck
-npm test
-npm run build      # dist/pulse-chart.{esm,iife,min}.js
+# Option 1 — Docker (nothing else needed)
+cp .env.example .env          # optional: put TWELVEDATA_API_KEY=... in it for live data
+docker compose up --build     # → http://localhost:8080
+
+# Option 2 — Node 24+
+npm ci
+npm run build
+npm start                     # → http://localhost:8080
+```
+
+**No key? It still runs.** Without `TWELVEDATA_API_KEY` the server starts in mock mode: the same endpoints, deterministic synthetic data. `GET /api/health` tells which mode is active (`"mode": "live" | "mock"`).
+
+| URL | What |
+|---|---|
+| `/` | demo: live BTC/USD and ETH/USD, timeframes, replay, profile, liquidation events, export |
+| `/harness.html` | chaos harness: break the stream with sliders, disconnect / reconnect, create / destroy ×50 |
+| `/examples/vanilla.html` | one `<script>` tag, no build step, no data server |
+| `/examples/embedded.html` | three charts in different containers plus one inside an `<iframe>` |
+
+```bash
+npm run typecheck   # core without DOM, then library + demo, then server + tests
+npm test            # node --test, no browser needed
+npm run dev         # demo with rebuild on change, http://localhost:5173 (add ?api=http://localhost:8080)
+```
+
+## Integration in 20 lines
+
+Plain script tag — this is `examples/vanilla.html` without the buttons:
+
+```html
+<div id="chart" style="height: 400px"></div>
+<script src="dist/pulse-chart.iife.js"></script>
+<script>
+  const chart = PulseChart.createChart(document.getElementById('chart'), { timeframe: '1m', title: 'BTC/USD' });
+  chart.setData(bars);                                   // [{ time, open, high, low, close }], time = UTC seconds
+  socket.onmessage = (e) => chart.pushTick(JSON.parse(e.data));   // { time, price } — candles are built by the chart
+  // later: chart.destroy();
+</script>
+```
+
+ES module / TypeScript:
+
+```ts
+import { createChart, type Bar, type Tick } from 'pulse-chart';
+
+const chart = createChart(container, { timeframe: '5m', title: 'ETH/USD' });
+chart.setData(history);                          // replace the series
+chart.pushTick(tick);                            // raw price tick → the chart builds the candle
+chart.update(bar);                               // …or push ready-made bars instead
+chart.mergeData(olderBars);                      // older history / backfill; the view does not jump
+chart.setData(hourly, { timeframe: '1h' });      // switch timeframe, keeps its place in time
+const off = chart.on('crosshair', (info) => console.log(info?.time, info?.price));
+chart.resize();                                  // only needed with { autoResize: false }
+off();
+chart.destroy();                                 // removes listeners, observer, frames, canvases
+```
+
+The chart follows its container through a `ResizeObserver`; there is nothing to call on window resize.
+
+## API
+
+`createChart(container, options?) → Chart`. Options: `timeframe`, `title`, `theme`, `timezoneOffsetMinutes`, `pricePrecision`, `barSpacing`, `rightMarginBars`, `maxBars`, `sessionGapSeconds`, `fontFamily`, `autoResize`.
+
+| Method | What it does |
+|---|---|
+| `setData(bars, { timeframe?, keepPosition? })` | Replace the series. With `timeframe` the view keeps its place in time. |
+| `mergeData(bars, source?)` | Merge older history, a backfill or corrections. Returns how many bars changed. |
+| `update(bar)` | Upsert one complete or in-progress bar. |
+| `pushTick(tick)` | Apply one raw price tick; the chart aggregates candles for the current timeframe. |
+| `resize(width?, height?)` | Explicit size, or re-measure the container. |
+| `scrollToLive()` / `resetView()` / `fitContent()` | Jump to the newest bar / default zoom / show everything. |
+| `setTheme(partial)` / `setTitle(text)` | Colours (`DARK_THEME`, `LIGHT_THEME` are exported) and the legend title. |
+| `setProfile(enabled)` | Time-at-price profile of the visible range: point of control and value area. |
+| `setHeat(points \| null, { label?, unit? })` / `addHeat(points)` | Layer of your own `(time, price, value)` points — liquidations, fills, signals. |
+| `exportData({ range?, fields?, format? })` | Visible or all bars as CSV or JSON. |
+| `describe(range?)` | Plain-data summary of what is on screen (range, change, gaps, mode). |
+| `replay.start(time, { fineBars? })` / `step()` / `play(speed?)` / `pause()` / `stop()` / `getState()` | Bar-by-bar replay with no look-ahead. |
+| `on(event, handler) → unsubscribe` | Events below. |
+| `destroy()` | Remove everything the chart created. Idempotent; every method is inert afterwards. |
+| `model` | The platform-independent `ChartModel`, for tests and advanced integrations. |
+
+`update`, `pushTick` return `'appended' | 'updated' | 'inserted' | 'ignored'` — they never throw on bad input.
+
+| Event | Payload | Fired when |
+|---|---|---|
+| `crosshair` | `{ index, time, price, bar, x, y } \| null` | the crosshair moves to another bar/price or hides |
+| `visibleRange` | `{ fromIndex, toIndex, from, to, barsBefore, atLiveEdge } \| null` | pan, zoom, resize, new data — use `barsBefore` to page older history in |
+| `click` | same as `crosshair` | a click / tap on the plot that was not a drag |
+| `replay` | `{ time, playing, speed, done } \| null` | replay starts, advances, pauses or stops |
+
+Input: drag to pan, wheel or pinch to zoom around the pointer, double-click to reset, arrow keys / `+` / `-` / `Home` when focused; on touch a tap pins the crosshair.
+
+## Writing your own feed
+
+The chart never talks to a data vendor. A feed is anything that implements `Feed` from [`src/feed/types.ts`](src/feed/types.ts):
+
+```ts
+import type { Feed } from 'pulse-chart';
+
+export function createMyFeed(url: string): Feed {
+  const sockets = new Set<WebSocket>();
+  return {
+    async history({ symbol, timeframe, before, from, limit = 500 }) {
+      const res = await fetch(`${url}/bars?symbol=${encodeURIComponent(symbol)}&tf=${timeframe}&limit=${limit}`);
+      return res.json();                       // Bar[]: ascending, unique times, UTC seconds of the bar open
+    },
+    subscribe(symbol, { onTick, onStatus }) {
+      const ws = new WebSocket(`${url.replace(/^http/, 'ws')}/ticks?symbol=${encodeURIComponent(symbol)}`);
+      sockets.add(ws);
+      ws.onopen = () => onStatus?.({ state: 'live', since: Date.now() / 1000 });
+      ws.onmessage = (e) => onTick(JSON.parse(e.data));             // { time, price }, raw: may repeat or arrive late
+      ws.onclose = () => onStatus?.({ state: 'closed', since: Date.now() / 1000 });
+      return () => { sockets.delete(ws); ws.close(); };
+    },
+    destroy() { sockets.forEach((ws) => ws.close()); sockets.clear(); },
+  };
+}
+```
+
+Three feeds ship in `src/feed/`: `createProxyFeed()` (the demo server, reconnect with backoff), `createMockFeed({ seed })` (deterministic, no network; history is an exact aggregate of its ticks) and `withChaos(feed, options)` (damages any feed on purpose: duplicates, reordering, drops, late ticks, holes, manual disconnect).
+
+## How edge cases are handled
+
+Every write goes through one rule set in [`src/core/bar-store.ts`](src/core/bar-store.ts) (`upsert` / `applyTick`).
+
+| Case | Rule | Test |
+|---|---|---|
+| Duplicate tick (same time **and** price) | Ignored; nothing is redrawn. | `tests/core/bar-store.test.ts` — "duplicate tick is ignored…" |
+| Duplicate bar | Replaced in place (the later one wins); an identical bar is ignored. | "upsert: append, replace, insert out of order…" |
+| Out-of-order tick inside the current bar | May widen high/low, never moves `close`. | "…out-of-order tick never moves close" |
+| Late tick for a bar that already closed | Only widens that bar's high/low; open/close of a finished bar are never rewritten by a tick. | "late tick for a finished bar only widens high/low…" |
+| Late tick for a bar that does not exist | A single-price bar is inserted so the hole is not silently lost. | same test |
+| Out-of-order bar | Inserted at its place by binary search; the view does not jump. | "upsert: …insert out of order…" |
+| Random mix of duplicates and reordering | Converges to the same store as the clean stream. | "random stream with duplicates and reordering converges…" |
+| Missing interval | Not interpolated. The x-axis is index-based, so the hole takes no width; it is detected (`findGaps`) and marked on the chart. | "findGaps reports missing intervals" |
+| History lags behind the stream (Twelve Data: ~2 bars) | Every bar records where it came from (`history` / `live` / `backfill`). History is authoritative and replaces bars built from ticks; the demo re-syncs the tail every 60 s. | "history replaces a live-built bar…" |
+| Reconnect | `ProxyFeed` reconnects with backoff, resubscribes and reports `reconnecting → live`; the consumer then calls `history({ from })` and `mergeData()` to close the hole. | `tests/feed/proxy.test.ts` — "…server restart → reconnecting → live…" |
+| Garbage input (NaN, missing fields) | `'ignored'`, never an exception. | "upsert: …ignore invalid…" |
+| `destroy()` | Zero listeners, observers, pending frames and DOM nodes afterwards; safe to call twice. | `tests/host/destroy.test.ts` (8 tests, 50 create/destroy rounds) |
+
+All of the feed-side cases can be produced on demand: open `/harness.html` and move the sliders, or use `withChaos()` in a test (`tests/feed/chaos.test.ts`).
+
+One vendor fact shaped these rules: Twelve Data's tick timestamps are rounded to the minute, so "same time" alone cannot mean "duplicate" (details in [docs/twelvedata-api.md](docs/twelvedata-api.md)).
+
+## Porting to Flutter
+
+| Part | Port effort | Why |
+|---|---|---|
+| `src/core/` (≈2,400 lines) | Transliterate to Dart 1:1. | Plain data and pure functions; no DOM, timers or network. The store is typed-array columns → `Float64List`. |
+| Scene | Nothing to port — it is the contract. | A flat list of five commands in CSS pixels (below). |
+| `src/render/canvas-renderer.ts` (121 lines) | Rewrite as a `CustomPainter`. | One `switch` over the five commands: `drawRect`, `drawLine`, `TextPainter`, `clipRect`, `restore`. |
+| `src/host/chart.ts` | Rewrite with `GestureDetector` / `Listener`. | It only translates gestures into model intents (`panBy`, `zoomAt`, `setCrosshair`) and schedules a repaint when the model is dirty. |
+
+```ts
+type Command =
+  | { type: 'rects'; color; data: Float32Array /* x, y, w, h per rect */; count }
+  | { type: 'lines'; color; width; dash; data: Float32Array /* x1, y1, x2, y2 per segment */; count }
+  | { type: 'text'; text; x; y; color; size; bold; align; baseline; background; padX; padY }
+  | { type: 'clip'; x; y; w; h }
+  | { type: 'unclip' };
+interface Scene { width: number; height: number; commands: Command[] }
+```
+
+The model exposes two scenes: the main one (grid, candles, axes) and an overlay (crosshair, legend), so hovering never re-draws candles.
+
+## Data hygiene
+
+- The series lives in typed arrays inside the model (`BarStore`) — not in globals, not in DOM nodes or attributes. Several charts on one page share nothing (`examples/embedded.html`).
+- Only the visible index range is turned into draw commands; batches are reused `Float32Array`s, so a frame allocates nothing per candle.
+- The store is bounded (`maxBars`, default 200,000; the oldest bars are dropped), and `destroy()` clears it.
+- The Twelve Data key exists only in the server's environment (`.env`, git-ignored). It is sent upstream in headers and is never written to logs, URLs or the Docker image.
+- What this does **not** protect: everything that reaches the browser — bars, ticks, liquidation events — can be read by the user in DevTools. No client-side trick changes that, so we do not pretend to hide it. Protecting data means not sending it: the server caps history requests (5,000 bars), symbols per connection (8) and distinct upstream symbols (16).
+
+## Liquidation events
+
+The demo can overlay liquidations on the heat layer. They are **events that already happened on one exchange** (OKX perpetual swaps, public API, no key), not a predictive "liquidation map", and the source is named in the UI. Price candles come from Twelve Data spot, so levels are close but not identical. Details and what was checked live: [docs/liquidations.md](docs/liquidations.md).
+
+## Repository map
+
+```
+src/core/      bar-store, chart-model, scales, scene, replay, profile, export, theme, time-format, types
+src/render/    canvas-renderer
+src/host/      chart (createChart)
+src/feed/      types (contract), proxy, mock, chaos, random
+server/        index (HTTP + WS relay), twelvedata (vendor adapter), liquidations (OKX)
+demo/          index.html + main.ts, harness.html + harness.ts
+examples/      vanilla.html, embedded.html
+tests/         core/, feed/, host/   — 66 tests, node --test
+docs/          twelvedata-api.md, liquidations.md   (in Russian: working notes of what was verified live)
 ```
