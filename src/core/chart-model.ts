@@ -92,6 +92,26 @@ export interface VisibleRangeInfo {
   atLiveEdge: boolean;
 }
 
+/**
+ * A measurement between two points. Anchored to TIME and PRICE, not pixels, so it stays put through
+ * pan, zoom, resize and timeframe switches. `live` = the end follows the newest price.
+ */
+export interface Measurement {
+  id: number;
+  fromTime: UTCSeconds;
+  fromPrice: number;
+  toTime: UTCSeconds;
+  toPrice: number;
+  live: boolean;
+}
+
+export interface MeasurementStats {
+  change: number;
+  changePct: number;
+  bars: number;
+  seconds: number;
+}
+
 export interface ChartDescription extends RangeSummary {
   symbol: string;
   timeframe: Timeframe;
@@ -134,6 +154,10 @@ export class ChartModel {
   private profileOn = false;
   private profileBins = new Float64Array(256);
   private profile: PriceProfile | null = null;
+
+  private measures: Measurement[] = [];
+  private draft: Measurement | null = null;
+  private nextMeasureId = 1;
 
   /** Heat layer points, sorted by time. */
   private heat: HeatPoint[] = [];
@@ -341,6 +365,144 @@ export class ChartModel {
 
   get heatCount(): number {
     return this.heat.length;
+  }
+
+  // --------------------------------------------------------- measurements
+
+  private pointAt(x: number, y: number): { time: UTCSeconds; price: number } | null {
+    const data = this.data;
+    if (!data.size) return null;
+    const { plotWidth, plotHeight } = this.layout();
+    const index = clamp(Math.round(xToIndex(this.vp, plotWidth, x)), 0, data.size - 1);
+    return { time: data.time(index), price: yToPrice(this.priceRange, plotHeight, clamp(y, 0, plotHeight)) };
+  }
+
+  /** Start dragging out a measurement at a pointer position (chart CSS px). */
+  beginMeasure(x: number, y: number): boolean {
+    const p = this.pointAt(x, y);
+    if (!p) return false;
+    this.draft = { id: 0, fromTime: p.time, fromPrice: p.price, toTime: p.time, toPrice: p.price, live: false };
+    this.overlayDirty = true;
+    return true;
+  }
+
+  moveMeasure(x: number, y: number): void {
+    const p = this.pointAt(x, y);
+    if (!this.draft || !p) return;
+    this.draft.toTime = p.time;
+    this.draft.toPrice = p.price;
+    this.overlayDirty = true;
+  }
+
+  /** Pin the measurement being dragged. Ending it on the newest bar makes it follow the live price. */
+  endMeasure(): Measurement | null {
+    const draft = this.draft;
+    this.draft = null;
+    this.overlayDirty = true;
+    if (!draft || (draft.fromTime === draft.toTime && draft.fromPrice === draft.toPrice)) return null;
+    draft.id = this.nextMeasureId++;
+    draft.live = !this.replay && draft.toTime === this.data.lastTime;
+    this.measures.push(draft);
+    this.invalidate();
+    return draft;
+  }
+
+  cancelMeasure(): void {
+    if (!this.draft) return;
+    this.draft = null;
+    this.overlayDirty = true;
+  }
+
+  removeMeasure(id: number): boolean {
+    const i = this.measures.findIndex((m) => m.id === id);
+    if (i < 0) return false;
+    this.measures.splice(i, 1);
+    this.invalidate();
+    return true;
+  }
+
+  clearMeasures(): void {
+    if (!this.measures.length) return;
+    this.measures = [];
+    this.invalidate();
+  }
+
+  getMeasures(): Measurement[] {
+    return this.measures.map((m) => ({ ...m }));
+  }
+
+  /** The pinned measurement under a pointer position, if any (topmost first). */
+  measureAt(x: number, y: number): Measurement | null {
+    for (let i = this.measures.length - 1; i >= 0; i--) {
+      const g = this.measureGeometry(this.measures[i]);
+      if (g && x >= Math.min(g.x1, g.x2) - 4 && x <= Math.max(g.x1, g.x2) + 4 && y >= Math.min(g.y1, g.y2) - 4 && y <= Math.max(g.y1, g.y2) + 4) {
+        return { ...this.measures[i] };
+      }
+    }
+    return null;
+  }
+
+  measureStats(m: Measurement): MeasurementStats | null {
+    const g = this.measureGeometry(m);
+    if (!g) return null;
+    const change = g.toPrice - m.fromPrice;
+    return {
+      change,
+      changePct: m.fromPrice !== 0 ? (change / m.fromPrice) * 100 : 0,
+      bars: Math.abs(g.i2 - g.i1),
+      seconds: Math.abs(this.data.time(g.i2) - this.data.time(g.i1)),
+    };
+  }
+
+  private measureGeometry(m: Measurement): { x1: number; y1: number; x2: number; y2: number; i1: number; i2: number; toPrice: number } | null {
+    const data = this.data;
+    if (!data.size) return null;
+    const { plotWidth, plotHeight } = this.layout();
+    const last = data.size - 1;
+    const i1 = Math.min(last, data.lowerBound(m.fromTime));
+    const i2 = m.live ? last : Math.min(last, data.lowerBound(m.toTime));
+    const toPrice = m.live ? data.close(last) : m.toPrice;
+    return {
+      x1: indexToX(this.vp, plotWidth, i1),
+      y1: priceToY(this.priceRange, plotHeight, m.fromPrice),
+      x2: indexToX(this.vp, plotWidth, i2),
+      y2: priceToY(this.priceRange, plotHeight, toPrice),
+      i1,
+      i2,
+      toPrice,
+    };
+  }
+
+  private drawMeasure(b: SceneBuilder, m: Measurement, plotWidth: number, plotHeight: number): void {
+    const g = this.measureGeometry(m);
+    const stats = this.measureStats(m);
+    if (!g || !stats) return;
+    const th = this.theme;
+    const up = stats.change >= 0;
+    const rgb = up ? th.heatUp : th.heatDown;
+    const solid = up ? th.up : th.down;
+    const left = Math.min(g.x1, g.x2);
+    const top = Math.min(g.y1, g.y2);
+    const w = Math.abs(g.x2 - g.x1);
+    const h = Math.abs(g.y2 - g.y1);
+    if (left > plotWidth || left + w < 0) return;
+    b.rects('rgba(' + rgb + ',0.13)').push(left, top, Math.max(1, w), Math.max(1, h));
+    const px = 1 / this.pixelRatio;
+    const edge = b.lines(solid, px);
+    const y1 = this.snap(g.y1);
+    const y2 = this.snap(g.y2);
+    edge.push(left, y1, left + w, y1);
+    edge.push(left, y2, left + w, y2);
+    // the diagonal shows direction at a glance
+    b.lines(solid, 1.5).push(g.x1, g.y1, g.x2, g.y2);
+    const decimals = this.decimals();
+    const text =
+      (up ? '+' : '') + stats.changePct.toFixed(2) + '%   ' +
+      (up ? '+' : '−') + formatPrice(Math.abs(stats.change), decimals) + '   ' +
+      stats.bars + (stats.bars === 1 ? ' bar' : ' bars') + '   ' + formatDuration(stats.seconds) + (m.live ? '   LIVE' : '');
+    const lx = clamp(left + w / 2, 110, Math.max(110, plotWidth - 110));
+    const ly = clamp(up ? top - 13 : top + h + 13, 12, plotHeight - 12);
+    b.text(text, lx, ly, '#ffffff', { align: 'center', bold: true, background: solid, padX: 7, padY: 4 });
   }
 
   // --------------------------------------------------------------- export
@@ -619,6 +781,7 @@ export class ChartModel {
     this.drawGaps(b, range, plotWidth, plotHeight);
     this.drawCandles(b, range, plotWidth, plotHeight);
     this.drawHeat(b, range, plotWidth, plotHeight);
+    for (const m of this.measures) this.drawMeasure(b, m, plotWidth, plotHeight);
     b.unclip();
     if (this.profile && this.profileOn) {
       const pocPrice = this.profile.min + ((this.profile.poc + 0.5) / this.profile.count) * (this.profile.max - this.profile.min);
@@ -857,6 +1020,12 @@ export class ChartModel {
     const info = this.crosshairInfo();
     const px = 1 / this.pixelRatio;
 
+    if (this.draft) {
+      b.clip(0, 0, plotWidth, plotHeight);
+      this.drawMeasure(b, this.draft, plotWidth, plotHeight);
+      b.unclip();
+    }
+
     if (info) {
       const x = this.snap(info.x);
       const y = this.snap(info.y);
@@ -940,6 +1109,16 @@ export class ChartModel {
     }
     return b.end();
   }
+}
+
+/** 8100 → "2h 15m". */
+function formatDuration(seconds: number): string {
+  const d = Math.floor(seconds / 86400);
+  const h = Math.floor((seconds % 86400) / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  if (d > 0) return d + 'd' + (h ? ' ' + h + 'h' : '');
+  if (h > 0) return h + 'h' + (m ? ' ' + m + 'm' : '');
+  return m + 'm';
 }
 
 function isHeatPoint(p: HeatPoint | null | undefined): p is HeatPoint {

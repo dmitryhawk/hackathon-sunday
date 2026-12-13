@@ -38,6 +38,9 @@ What we built, what we rejected, and why. Written as we went, not after the fact
 - **Export and `describe()`** (`chart.exportData`, `chart.describe`). Per-bar rows with derived columns a trader actually logs (direction, range, body, wicks, % change, data source, missing bars) as CSV/JSON, for the visible range or everything loaded; plus a compact JSON summary (trend, extremes, value area, data-quality flags) for an AI assistant. CSV cells that a spreadsheet would execute as formulas are neutralised.
   *Why:* asked for by a trader — "let me choose what to dump and analyse it in Excel / with AI". In TradingView this needs a paid plan or a hand-written indicator.
 
+- **Pinned measurements** (`chart.setMeasureMode`, Shift+drag). Δ price, Δ %, bars and elapsed time between two points. Anchored to **time and price, not pixels**, so they survive pan, zoom, resize and timeframe switches; several can coexist; one that ends on the newest bar follows the live price ("how far are we from that low *now*?"). Double-click removes one.
+  *Why:* TradingView's ruler is single-use — the next click erases it, so two moves cannot be compared side by side.
+
 ### Considered and rejected
 - **Continuous zoom across timeframes** (zooming out silently merges 1m → 5m → 1h). Rejected after review with a trader: a timeframe is a deliberate choice; levels, patterns and indicator values are defined per timeframe, and changing it implicitly changes what the trader is looking at without telling them.
 - **Strategy optimisation, portfolio backtest, event studies, alerts.** Real needs, but they are platform features (strategy engine, backend). In a 7-hour charting library they would be exactly the "half-baked widgets" the brief warns about.

@@ -140,6 +140,24 @@ chart.on('visibleRange', (range) => {
   $('live').style.visibility = show ? 'visible' : 'hidden';
 });
 
+// ---- measurements
+let measureOn = false;
+let measureHintShown = false;
+$('measure').addEventListener('click', () => {
+  measureOn = !measureOn;
+  chart.setMeasureMode(measureOn);
+  $('measure').setAttribute('aria-pressed', String(measureOn));
+  if (measureOn && !measureHintShown) {
+    measureHintShown = true;
+    toast('Drag across the chart to measure. It stays pinned — double-click it to remove.', 'ok');
+  }
+});
+$('measure-clear').addEventListener('click', () => chart.clearMeasurements());
+chart.on('measure', (list) => {
+  $('measure-clear').hidden = list.length === 0;
+  $('measure-clear').textContent = 'Clear ' + list.length;
+});
+
 // ---- liquidations
 $('liq').setAttribute('aria-pressed', String(liqOn));
 $('liq').addEventListener('click', () => {

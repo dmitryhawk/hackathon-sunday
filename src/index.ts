@@ -4,7 +4,15 @@ export type { Chart, ChartOptions, ChartEvents, ReplayControls, ReplayState } fr
 
 // Platform-independent core: usable without a browser (tests, server-side analysis, other renderers).
 export { ChartModel } from './core/chart-model.ts';
-export type { ChartModelOptions, ChartDescription, CrosshairInfo, VisibleRangeInfo, Layout } from './core/chart-model.ts';
+export type {
+  ChartModelOptions,
+  ChartDescription,
+  CrosshairInfo,
+  VisibleRangeInfo,
+  Layout,
+  Measurement,
+  MeasurementStats,
+} from './core/chart-model.ts';
 export { EXPORT_FIELDS, DEFAULT_EXPORT_FIELDS, exportRows, summarizeRange, toCSV } from './core/export.ts';
 export type { ExportField, ExportRow, RangeSummary } from './core/export.ts';
 export { BarStore, findGaps } from './core/bar-store.ts';

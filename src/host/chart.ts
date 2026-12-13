@@ -8,7 +8,7 @@
  * Every listener is registered with one AbortController signal, so destroy() cannot miss one.
  */
 import { ChartModel } from '../core/chart-model.ts';
-import type { ChartDescription, ChartModelOptions, CrosshairInfo, VisibleRangeInfo } from '../core/chart-model.ts';
+import type { ChartDescription, ChartModelOptions, CrosshairInfo, Measurement, VisibleRangeInfo } from '../core/chart-model.ts';
 import type { ExportField } from '../core/export.ts';
 import type { Theme } from '../core/theme.ts';
 import type { HeatPoint } from '../core/profile.ts';
@@ -32,6 +32,8 @@ export interface ChartEvents {
   click: CrosshairInfo;
   /** Replay started, advanced, paused/resumed or stopped (null). */
   replay: ReplayState | null;
+  /** The set of pinned measurements changed. */
+  measure: Measurement[];
 }
 
 export interface ReplayState {
@@ -79,6 +81,13 @@ export interface Chart {
   setHeat(points: readonly HeatPoint[] | null, options?: { label?: string; unit?: string }): void;
   /** Append live heat points. */
   addHeat(points: readonly HeatPoint[]): void;
+  /**
+   * Measure mode: dragging draws a pinned measurement (Δ price, Δ %, bars, time) instead of panning.
+   * Shift+drag measures at any time. Double-click a measurement to remove it.
+   */
+  setMeasureMode(enabled: boolean): void;
+  getMeasurements(): Measurement[];
+  clearMeasurements(): void;
   /** Bars with derived fields as CSV or JSON — the visible range by default. */
   exportData(options?: { range?: 'visible' | 'all'; fields?: readonly ExportField[]; format?: 'csv' | 'json' }): string;
   /** Machine-readable summary of what is on screen (for AI agents, logs, accessibility). */
@@ -126,7 +135,18 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
   const overlayRenderer = new CanvasRenderer(overlayCanvas, { fontFamily: options.fontFamily });
 
   // ------------------------------------------------------------- events
-  const handlers: Handlers = { crosshair: new Set(), visibleRange: new Set(), click: new Set(), replay: new Set() };
+  const handlers: Handlers = {
+    crosshair: new Set(),
+    visibleRange: new Set(),
+    click: new Set(),
+    replay: new Set(),
+    measure: new Set(),
+  };
+  const emitMeasure = (): void => {
+    if (!handlers.measure.size) return;
+    const list = model.getMeasures();
+    handlers.measure.forEach((h) => h(list));
+  };
   let lastCrosshairKey = '';
   let lastRangeKey = '';
 
@@ -213,6 +233,8 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
   let downAt = 0;
   let moved = 0;
   let pinnedByTap = false;
+  let measureMode = false;
+  let measuring = false;
 
   function local(e: { clientX: number; clientY: number }): { x: number; y: number } {
     const rect = root.getBoundingClientRect();
@@ -224,14 +246,18 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
     (e) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       root.setPointerCapture?.(e.pointerId);
-      pointers.set(e.pointerId, local(e));
+      const start = local(e);
+      pointers.set(e.pointerId, start);
       downAt = e.timeStamp;
       moved = 0;
+      if (pointers.size === 1 && (measureMode || e.shiftKey)) measuring = model.beginMeasure(start.x, start.y);
       if (pointers.size === 2) {
         const [a, b] = [...pointers.values()];
         pinchDistance = Math.hypot(a.x - b.x, a.y - b.y);
         pinchCentre = (a.x + b.x) / 2;
         model.setCrosshair(null);
+        if (measuring) model.cancelMeasure(); // a second finger turns the gesture into a pinch
+        measuring = false;
         requestFrame();
       }
       if (e.pointerType === 'mouse') root.style.cursor = 'grabbing';
@@ -253,6 +279,13 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
         return;
       }
       pointers.set(e.pointerId, p);
+      if (measuring && pointers.size === 1) {
+        moved += Math.abs(p.x - prev.x) + Math.abs(p.y - prev.y);
+        model.moveMeasure(p.x, p.y);
+        model.setCrosshair(p);
+        requestFrame();
+        return;
+      }
       if (pointers.size === 1) {
         const dx = p.x - prev.x;
         moved += Math.abs(dx) + Math.abs(p.y - prev.y);
@@ -286,6 +319,14 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
     root.releasePointerCapture?.(e.pointerId);
     pinchDistance = 0;
     if (e.pointerType === 'mouse') root.style.cursor = 'crosshair';
+    if (measuring) {
+      measuring = false;
+      const pinned = e.type === 'pointerup' && moved > 4 ? model.endMeasure() : (model.cancelMeasure(), null);
+      if (e.pointerType === 'touch') model.setCrosshair(null);
+      requestFrame();
+      if (pinned) emitMeasure();
+      return;
+    }
     const tap = e.type === 'pointerup' && moved <= 6 && e.timeStamp - downAt < 400;
     // Touch: a tap pins the crosshair on a bar (there is no hover on a phone); a second tap unpins it.
     if (e.pointerType === 'touch' && tap) {
@@ -337,9 +378,16 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
   );
 
   root.addEventListener(
-    'dblclick',
-    () => {
-      model.resetView();
+'dblclick',
+    (e) => {
+      const p = local(e);
+      const hit = model.measureAt(p.x, p.y);
+      if (hit) {
+        model.removeMeasure(hit.id);
+        emitMeasure();
+      } else {
+        model.resetView();
+      }
       requestFrame();
     },
     { signal },
@@ -525,6 +573,24 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
       model.addHeat(points);
       requestFrame();
     },
+    setMeasureMode(enabled) {
+      if (!guard()) return;
+      measureMode = enabled;
+      if (!enabled && measuring) {
+        measuring = false;
+        model.cancelMeasure();
+        requestFrame();
+      }
+    },
+    getMeasurements() {
+      return guard() ? model.getMeasures() : [];
+    },
+    clearMeasurements() {
+      if (!guard()) return;
+      model.clearMeasures();
+      requestFrame();
+      emitMeasure();
+    },
     exportData(opts) {
       return guard() ? model.exportData(opts) : '';
     },
@@ -553,6 +619,7 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
       handlers.visibleRange.clear();
       handlers.click.clear();
       handlers.replay.clear();
+      handlers.measure.clear();
       model.stopReplay();
       model.store.clear(); // drop the series so a leaked chart reference cannot pin megabytes
       // Release canvas backing stores right away instead of waiting for GC.
