@@ -134,7 +134,7 @@ The chart follows its container through a `ResizeObserver`; there is nothing to 
 | `replay` | `{ time, playing, speed, done } \| null` | replay starts, advances, pauses or stops |
 | `measure` | `Measurement[]` | a measurement is pinned, removed or all are cleared |
 
-Input: drag to pan, wheel or pinch to zoom around the pointer, double-click to reset, arrow keys / `+` / `-` / `Home` when focused; on touch a tap pins the crosshair. The chart takes the wheel and all touch gestures over its own area (`touch-action: none`), so a page does not scroll while the pointer is on it.
+Input: drag to pan, wheel or pinch to zoom around the pointer, double-click to reset, drag or wheel on the price axis to stretch the price scale by hand (an AUTO badge, or a double-click on the axis, returns to auto-fit), arrow keys / `+` / `-` / `Home` when focused; on touch a tap pins the crosshair. The chart takes the wheel and all touch gestures over its own area (`touch-action: none`), so a page does not scroll while the pointer is on it.
 
 Without a browser: `renderSceneToSVG(model.buildMainScene())` turns the same scene into an SVG string (`scripts/snapshot.mjs` is the complete example).
 
@@ -234,6 +234,6 @@ src/feed/      types (contract), proxy, mock, chaos, random
 server/        index (HTTP + WS relay), twelvedata (vendor adapter), liquidations (OKX)
 demo/          index.html + main.ts, harness.html + harness.ts
 examples/      vanilla.html, embedded.html
-tests/         core/, feed/, host/, render/ — 131 tests, node --test (9 of them are `todo`: open findings of our own review, see tests/core/review-010.test.ts)
+tests/         core/, feed/, host/, render/ — 139 tests, node --test (0 of them are `todo`: open findings of our own review, see tests/core/review-010.test.ts)
 docs/          twelvedata-api.md, liquidations.md   (in Russian: working notes of what was verified live)
 ```
