@@ -80,8 +80,8 @@ One line per feature: what it is and which pain it removes. The reasoning, limit
 | **Time-at-price profile** (`setProfile`) | Where price spent the most time in the visible range: point of control and 70% value area. | Profile tools are usually paid. Named honestly: time at price, not volume — the feed has no volume. |
 | **Heat layer** (`setHeat` / `addHeat`) | Any `(time, price, value, side)` points binned on the candles' own scales. The demo feeds it real liquidation events and names the source. | "Bring your own data" without an indicator scripting language. |
 | **Export and `describe()`** | Bars with derived columns as CSV/JSON for the visible range or everything; a compact JSON summary for an AI assistant or a log. | "Let me choose what to dump and analyse it in Excel / with AI" normally needs a paid plan or a hand-written indicator. |
-| **Honest data states** | Missing intervals are marked with a count; bars built from ticks are flagged "live candle" until history confirms them; the demo shows feed state, the reason and the age of the last tick. | A chart that silently closes holes or hides a stale feed leads to wrong conclusions. |
-| **Manual price scale** | Drag or wheel on the price axis; AUTO badge to go back. Auto-fit is the default. | Auto-scale that cannot be overridden hides context; a manual scale that cannot be reset hides the current price. |
+| **Honest data states** | Missing intervals are marked with a count — muted "pending" for the few bars the vendor's history has not published yet, warning-coloured "missing" for real holes; bars built from ticks are flagged "live candle" until history confirms them; the demo shows feed state, the reason and the age of the last tick. | A chart that silently closes holes or hides a stale feed leads to wrong conclusions. |
+| **Manual price scale** | Drag or wheel on the price axis (mouse or pen; a finger on the axis is ignored on purpose); AUTO badge to go back. Auto-fit is the default. | Auto-scale that cannot be overridden hides context; a manual scale that cannot be reset hides the current price. |
 
 ## Integration in 20 lines
 
@@ -152,7 +152,7 @@ The chart follows its container through a `ResizeObserver`; there is nothing to 
 | `replay` | `{ time, playing, speed, done } \| null` | replay starts, advances, pauses or stops |
 | `measure` | `Measurement[]` | a measurement is pinned, removed or all are cleared |
 
-Input: drag to pan, wheel or pinch to zoom around the pointer (touch pinch, trackpad pinch in Chromium/Firefox via Ctrl+wheel and in Safari via gesture events), double-click to reset, arrow keys / `+` / `-` / `Home` when focused; on touch a tap pins the crosshair. Drag or wheel on the price axis to stretch the price scale by hand; an AUTO badge (or a double-click on the axis) returns to auto-fit.
+Input: drag to pan, wheel or pinch to zoom around the pointer (touch pinch, trackpad pinch in Chromium/Firefox via Ctrl+wheel and in Safari via gesture events), double-click to reset, arrow keys / `+` / `-` / `Home` when focused; on touch a tap pins the crosshair. With a mouse or a pen, drag or wheel on the price axis to stretch the price scale by hand; an AUTO badge (or a double-click on the axis) returns to auto-fit. A finger on the axis does nothing on purpose: on a phone the axis sits under the thumb and was being stretched by accident.
 
 **Embedding in a scrolling page.** By default the chart owns every gesture over its area (`touch-action: none`, the wheel zooms) — right for a full-screen view. With `pageScroll: true` a plain wheel and a vertical swipe scroll the page, and the chart keeps horizontal drag, pinch and Ctrl/⌘ + wheel; see `examples/embedded.html`.
 
@@ -202,7 +202,7 @@ Every write goes through one rule set in [`src/core/bar-store.ts`](src/core/bar-
 | Late tick for a bar that does not exist | A single-price bar is inserted so the hole is not silently lost. | same test |
 | Out-of-order bar | Inserted at its place by binary search; the view does not jump. | "upsert: …insert out of order…" |
 | Random mix of duplicates and reordering | Converges to the same store as the clean stream. | "random stream with duplicates and reordering converges…" |
-| Missing interval | Not interpolated. The x-axis is index-based, so the hole takes no width; it is detected (`findGaps`) and marked on the chart. | "findGaps reports missing intervals" |
+| Missing interval | Not interpolated. The x-axis is index-based, so the hole takes no width; it is detected (`findGaps`) and marked on the chart with a count. A short hole right behind the candle being built from ticks is the vendor's history lagging: it is marked "pending" in a muted colour and closes on the next sync; any other hole is "missing" in the warning colour. | "findGaps reports missing intervals", `tests/host/phone-fixes.test.ts` |
 | History lags behind the stream (Twelve Data: ~2 bars) | Every bar records where it came from (`history` / `live` / `backfill`); bars built from ticks carry a small "live candle" marker. History is authoritative and replaces them; the demo re-syncs the tail every 60 s. | "history replaces a live-built bar…" |
 | Reconnect | `ProxyFeed` reconnects with backoff, resubscribes and reports `reconnecting → live`; the consumer then calls `history({ from })` and `mergeData()` to close the hole. | `tests/feed/proxy.test.ts` — "…server restart → reconnecting → live…" |
 | Garbage input (NaN, missing fields) | `'ignored'`, never an exception. | "upsert: …ignore invalid…" |
@@ -217,7 +217,7 @@ One vendor fact shaped these rules: Twelve Data's tick timestamps are rounded to
 
 | Part | Port effort | Why |
 |---|---|---|
-| `src/core/` (≈2,900 lines) | Transliterate to Dart 1:1. | Plain data and pure functions; no DOM, timers or network. The store is typed-array columns → `Float64List`. |
+| `src/core/` (≈3,000 lines) | Transliterate to Dart 1:1. | Plain data and pure functions; no DOM, timers or network. The store is typed-array columns → `Float64List`. |
 | Scene | Nothing to port — it is the contract. | A flat list of five commands in CSS pixels (below). |
 | `src/render/canvas-renderer.ts` (121 lines) | Rewrite as a `CustomPainter`. | One `switch` over the five commands: `drawRect`, `drawLine`, `TextPainter`, `clipRect`, `restore`. |
 | `src/host/chart.ts` | Rewrite with `GestureDetector` / `Listener`. | It only translates gestures into model intents (`panBy`, `zoomAt`, `setCrosshair`) and schedules a repaint when the model is dirty. |
@@ -256,6 +256,6 @@ src/feed/      types (contract), proxy, mock, chaos, random
 server/        index (HTTP + WS relay), twelvedata (vendor adapter), liquidations (OKX)
 demo/          index.html + main.ts, harness.html + harness.ts
 examples/      vanilla.html, embedded.html
-tests/         core/, feed/, host/, render/ — 166 tests, node --test
+tests/         core/, feed/, host/, render/ — 173 tests, node --test
 docs/          twelvedata-api.md, liquidations.md   (in Russian: working notes of what was verified live)
 ```
