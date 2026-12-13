@@ -629,14 +629,22 @@ export class ChartModel {
     this.overlayDirty = true;
   }
 
-  /** Pin the measurement being dragged. Ending it on the newest bar makes it follow the live price. */
+  /** Pin the measurement being dragged. Releasing it on the last-price line makes it follow the live price. */
   endMeasure(): Measurement | null {
     const draft = this.draft;
     this.draft = null;
     this.overlayDirty = true;
     if (!draft || (draft.fromTime === draft.toTime && draft.fromPrice === draft.toPrice)) return null;
     draft.id = this.nextMeasureId++;
-    draft.live = !this.replay && draft.toTime === this.data.lastTime;
+    // A measurement keeps exactly the point the user released on. It becomes "live" (its end follows
+    // the newest price) only when released ON the last-price line of the newest bar — an explicit
+    // gesture, not a side effect of merely reaching the right edge.
+    const data = this.data;
+    const { plotHeight } = this.layout();
+    const lastClose = data.close(data.size - 1);
+    const distance = Math.abs(priceToY(this.priceRange, plotHeight, draft.toPrice) - priceToY(this.priceRange, plotHeight, lastClose));
+    draft.live = !this.replay && draft.toTime === data.lastTime && distance <= 10;
+    if (draft.live) draft.toPrice = lastClose;
     this.measures.push(draft);
     this.invalidate();
     return draft;

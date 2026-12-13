@@ -500,8 +500,27 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
     { signal, passive: false },
   );
 
+  // Safari on macOS reports a trackpad pinch as non-standard gesture events instead of ctrl+wheel.
+  // Without this the pinch zooms the whole page and the chart does nothing.
+  type GestureLike = Event & { scale?: number; clientX?: number; clientY?: number };
+  let gestureScale = 1;
+  const onGesture = (event: Event): void => {
+    const e = event as GestureLike;
+    event.preventDefault();
+    const scale = typeof e.scale === 'number' && e.scale > 0 ? e.scale : 1;
+    if (event.type === 'gesturechange' && gestureScale > 0) {
+      const p = local({ clientX: e.clientX ?? 0, clientY: e.clientY ?? 0 });
+      model.zoomAt(p.x, scale / gestureScale);
+      requestFrame();
+    }
+    gestureScale = event.type === 'gestureend' ? 1 : scale;
+  };
+  for (const type of ['gesturestart', 'gesturechange', 'gestureend']) {
+    root.addEventListener(type, onGesture, { signal, passive: false });
+  }
+
   root.addEventListener(
-'dblclick',
+    'dblclick',
     (e) => {
       const p = local(e);
       const at = zone(p);

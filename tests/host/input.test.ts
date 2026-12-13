@@ -394,11 +394,35 @@ test('measure: Shift+drag measures without the mode; a plain drag still pans; a 
   });
 });
 
-test('measure: ending on the newest bar makes it live — it follows the price as ticks arrive', () => {
+test('measure: released on the last-price line it is live and follows ticks; elsewhere on the newest bar it stays put', () => {
   rig((r) => {
     r.chart.setMeasureMode(true);
     const lastX = r.xOf(r.chart.model.data.size - 1);
-    r.mouseDrag(lastX - 200, 150, lastX, 200);
+    const model = r.chart.model;
+    // y of the last-price line: the pixel row whose price is closest to the newest close
+    const close0 = model.data.close(model.data.size - 1);
+    let lineY = 0;
+    let best = Infinity;
+    for (let y = 0; y < model.layout().plotHeight; y++) {
+      model.setCrosshair({ x: lastX, y });
+      const d = Math.abs(model.crosshairInfo()!.price - close0);
+      if (d < best) {
+        best = d;
+        lineY = y;
+      }
+    }
+
+    // Released on the newest bar but AWAY from the price line: stays exactly where the user put it.
+    const awayY = lineY > 150 ? lineY - 120 : lineY + 120;
+    r.mouseDrag(lastX - 200, 150, lastX, awayY);
+    const pinned = r.chart.getMeasurements()[0];
+    assert.equal(pinned.live, false, 'reaching the right edge alone must not snap the measurement to the live price');
+    model.setCrosshair({ x: lastX, y: awayY });
+    near(pinned.toPrice, model.crosshairInfo()!.price, 1e-9, 'the end price is the released price');
+    r.chart.clearMeasurements();
+
+    // Released ON the last-price line: live.
+    r.mouseDrag(lastX - 200, 150, lastX, lineY);
     const m = r.chart.getMeasurements()[0];
     assert.equal(m.live, true);
     assert.equal(m.toTime, r.chart.model.data.lastTime);
