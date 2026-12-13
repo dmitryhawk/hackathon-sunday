@@ -14,8 +14,8 @@ const bars = (n: number, skip: (i: number) => boolean = () => false): Bar[] =>
 
 // ------------------------------------------------------------------------------- price axis and touch
 
-test('price axis: a one-finger drag does NOT switch to a manual scale; mouse and pen do', () => {
-  for (const [pointerType, expectManual] of [['touch', false], ['mouse', true], ['pen', true]] as const) {
+test('price axis: a vertical drag on the axis switches to a manual scale with a finger, a mouse or a pen', () => {
+  for (const [pointerType, expectManual] of [['touch', true], ['mouse', true], ['pen', true]] as const) {
     const env = installFakeDom();
     try {
       const chart = createChart(env.container as unknown as HTMLElement, { timeframe: '1m' });

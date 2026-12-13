@@ -81,7 +81,7 @@ One line per feature: what it is and which pain it removes. The reasoning, limit
 | **Heat layer** (`setHeat` / `addHeat`) | Any `(time, price, value, side)` points binned on the candles' own scales. The demo feeds it real liquidation events and names the source. | "Bring your own data" without an indicator scripting language. |
 | **Export and `describe()`** | Bars with derived columns as CSV/JSON for the visible range or everything; a compact JSON summary for an AI assistant or a log. | "Let me choose what to dump and analyse it in Excel / with AI" normally needs a paid plan or a hand-written indicator. |
 | **Honest data states** | Missing intervals are marked with a count — muted "pending" for the few bars the vendor's history has not published yet, warning-coloured "missing" for real holes; bars built from ticks are flagged "live candle" until history confirms them; the demo shows feed state, the reason and the age of the last tick. | A chart that silently closes holes or hides a stale feed leads to wrong conclusions. |
-| **Manual price scale** | Drag or wheel on the price axis (mouse or pen; a finger on the axis is ignored on purpose); AUTO badge to go back. Auto-fit is the default. | Auto-scale that cannot be overridden hides context; a manual scale that cannot be reset hides the current price. |
+| **Manual price scale** | Drag the price axis (mouse, pen or finger) or wheel over it; AUTO badge to go back. Auto-fit is the default. | Auto-scale that cannot be overridden hides context; a manual scale that cannot be reset hides the current price. |
 
 ## Integration in 20 lines
 
@@ -152,7 +152,7 @@ The chart follows its container through a `ResizeObserver`; there is nothing to 
 | `replay` | `{ time, playing, speed, done } \| null` | replay starts, advances, pauses or stops |
 | `measure` | `Measurement[]` | a measurement is pinned, removed or all are cleared |
 
-Input: drag to pan, wheel or pinch to zoom around the pointer (touch pinch, trackpad pinch in Chromium/Firefox via Ctrl+wheel and in Safari via gesture events), double-click to reset, arrow keys / `+` / `-` / `Home` when focused; on touch a tap pins the crosshair. With a mouse or a pen, drag or wheel on the price axis to stretch the price scale by hand; an AUTO badge (or a double-click on the axis) returns to auto-fit. A finger on the axis does nothing on purpose: on a phone the axis sits under the thumb and was being stretched by accident.
+Input: drag to pan, wheel or pinch to zoom around the pointer (touch pinch, trackpad pinch in Chromium/Firefox via Ctrl+wheel and in Safari via gesture events), double-click to reset, arrow keys / `+` / `-` / `Home` when focused; on touch a tap pins the crosshair. Drag the price axis (mouse, pen or finger) or wheel over it to stretch the price scale by hand; an AUTO badge (or a double-click on the axis) returns to auto-fit.
 
 **Embedding in a scrolling page.** By default the chart owns every gesture over its area (`touch-action: none`, the wheel zooms) — right for a full-screen view. With `pageScroll: true` a plain wheel and a vertical swipe scroll the page, and the chart keeps horizontal drag, pinch and Ctrl/⌘ + wheel; see `examples/embedded.html`.
 
