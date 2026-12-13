@@ -451,7 +451,7 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
         moved += Math.abs(dx) + Math.abs(p.y - prev.y);
         if (dx !== 0) model.panBy(dx);
         // With a manual price scale the chart is a free canvas: vertical drag moves it too.
-        if (!model.autoScale && p.y !== prev.y) model.panPriceBy(p.y - prev.y);
+        if (!model.autoScale && p.y !== prev.y && zone(prev) === 'plot') model.panPriceBy(p.y - prev.y); // not from an indicator pane
         if (e.pointerType === 'touch') {
           if (moved > 6 && !pinnedByTap) model.setCrosshair(null);
         } else {
