@@ -145,6 +145,24 @@ export function parsePriceEvent(msg: unknown): { symbol: string; time: UTCSecond
   return { symbol: m.symbol, time, price };
 }
 
+/**
+ * The vendor's official bar opens at the previous bar's close, not at the first trade of the new minute
+ * (measured against REST `1min`: bucketing ticks by their stamp reproduces close/high/low to the cent, but the
+ * open was off by $3.5 on average on BTC/USD; carrying the previous close over brings it to $0.00–0.01).
+ * So when a symbol's minute stamp moves to the NEXT minute, the relay first emits the last price of the old
+ * minute stamped with the new one. Only for adjacent minutes of an uninterrupted stream: after a gap there is
+ * no meaningful "previous close", and the candle simply starts at its first real tick.
+ */
+export function carriedOpen(
+  last: { time: UTCSeconds; price: number } | undefined,
+  tick: { time: UTCSeconds; price: number },
+): { time: UTCSeconds; price: number } | null {
+  if (!last) return null;
+  const from = Math.floor(last.time / 60) * 60;
+  const to = Math.floor(tick.time / 60) * 60;
+  return to - from === 60 ? { time: to, price: last.price } : null;
+}
+
 /** Exponential backoff with a cap: 1s, 2s, 4s … 30s. `attempt` starts at 1. */
 export function backoffMs(attempt: number, baseMs = 1000, maxMs = 30000): number {
   return Math.min(maxMs, baseMs * 2 ** Math.max(0, attempt - 1));
@@ -202,6 +220,8 @@ export function createTwelveDataFeed(options: TwelveDataOptions): Feed {
   // -- one upstream WebSocket shared by every subscription --
   const subs = new Map<string, Set<FeedHandlers>>();
   let ws: WebSocket | null = null;
+  /** Last tick per symbol in the current connection — see carriedOpen. Cleared on every disconnect. */
+  const lastTick = new Map<string, { time: UTCSeconds; price: number }>();
   let state: FeedState = 'closed';
   let since = Date.now() / 1000;
   let detail: string | undefined;
@@ -251,7 +271,14 @@ export function createTwelveDataFeed(options: TwelveDataOptions): Feed {
       if (tick) {
         if (state !== 'live') { attempt = 0; setState('live'); }
         const set = subs.get(tick.symbol);
-        if (set) for (const h of [...set]) h.onTick({ time: tick.time, price: tick.price });
+        const open = carriedOpen(lastTick.get(tick.symbol), tick);
+        lastTick.set(tick.symbol, { time: tick.time, price: tick.price });
+        if (set) {
+          for (const h of [...set]) {
+            if (open) h.onTick(open);
+            h.onTick({ time: tick.time, price: tick.price });
+          }
+        }
         return;
       }
       const m = msg as Record<string, unknown>;
@@ -274,6 +301,7 @@ export function createTwelveDataFeed(options: TwelveDataOptions): Feed {
   function onDown(socket: WebSocket, why: string): void {
     if (ws !== socket) return;
     ws = null;
+    lastTick.clear(); // after a gap there is no "previous close" to carry over
     if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
     socket.removeAllListeners();
     socket.on('error', () => {}); // a late error on a dead socket must not crash the process

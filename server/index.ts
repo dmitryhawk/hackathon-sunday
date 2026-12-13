@@ -28,6 +28,7 @@ import { createMockFeed } from '../src/feed/mock.ts';
 import { clampLimit, createTwelveDataFeed, isTimeframe } from './twelvedata.ts';
 import { createOkxLiquidations, liquidationsFromSource, noLiquidations } from './liquidations.ts';
 import type { LiquidationService } from './liquidations.ts';
+import { LiveTail } from './live-tail.ts';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const SYMBOL_RE = /^[A-Za-z0-9][A-Za-z0-9./:_-]{0,31}$/;
@@ -47,6 +48,11 @@ export interface ServerOptions {
   maxSymbols?: number;
   /** Inject a feed (tests). Overrides apiKey. */
   feed?: Feed;
+  /**
+   * Symbols the server watches all the time to keep a live tail of minute bars (see live-tail.ts).
+   * Default: the demo's four pairs; none when a feed is injected (tests decide for themselves).
+   */
+  liveTail?: string[];
   /** Inject a liquidation service, or `false` to switch liquidations off. Default: OKX in live mode, synthetic in mock mode. */
   liquidations?: LiquidationService | false;
   log?: (line: string) => void;
@@ -73,6 +79,11 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
     : mode === 'live' ? createOkxLiquidations({ log })
     : 'onLiquidation' in feed ? liquidationsFromSource(feed as ReturnType<typeof createMockFeed>)
     : noLiquidations;
+
+  // ---- live tail: minute bars the server aggregates itself, for the stretch REST has not published yet ----
+  const tail = new LiveTail(30);
+  const tailSymbols = (options.liveTail ?? (options.feed ? [] : ['BTC/USD', 'ETH/USD', 'SOL/USD', 'XRP/USD'])).map((s) => s.toUpperCase());
+  const stopTail = tailSymbols.map((symbol) => feed.subscribe(symbol, { onTick: (tick) => tail.push(symbol, tick) }));
 
   // ---- tick relay ---------------------------------------------------------------------------------
   const wss = new WebSocketServer({ noServer: true, maxPayload: 2048 });
@@ -214,7 +225,12 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
     if (limit === null || before === null || from === null) return json(res, 400, { error: 'limit, before and from must be non-negative numbers' });
     try {
       const bars = await feed.history({ symbol, timeframe, limit: clampLimit(limit), before, from });
-      json(res, 200, { bars });
+      // `live`: minute bars from the server's own aggregation. For 1m only what REST has not published yet
+      // (strictly after its last bar), so the two never overlap; for other timeframes the whole tail — the
+      // client folds it into its bars as provisional data. Absent for symbols the server does not watch.
+      let live = timeframe === '1m' ? tail.bars(symbol, bars.length ? bars[bars.length - 1].time : -Infinity) : tail.bars(symbol);
+      if (before !== undefined) live = live.filter((b) => b.time < before);
+      json(res, 200, live.length ? { bars, live } : { bars });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       log(`history ${symbol} ${timeframe} failed: ${message}`);
@@ -309,6 +325,7 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
         streams.clear();
         for (const client of clients.keys()) client.terminate();
         clients.clear();
+        for (const stop of stopTail) stop();
         feed.destroy();
         wss.close();
         server.close(() => done());

@@ -46,7 +46,18 @@ type ServerMessage =
   | { type: 'status'; state: 'live' | 'reconnecting'; detail?: string }
   | { type: 'error'; message: string };
 
-export function createProxyFeed(options: ProxyFeedOptions = {}): Feed & LiquidationSource {
+/** Optional capability of the proxy: minute bars the server aggregated itself for the stretch history does not cover yet. */
+export interface LiveTailSource {
+  /**
+   * The `live` bars that came with the most recent history response for this symbol (always 1-minute bars,
+   * ascending, the last one still forming). For a 1m request they start right after the last history bar;
+   * for other timeframes it is the server's whole tail (up to 30 minutes). Empty when the server has none.
+   * Merge them as provisional ('live') data: history replaces them when it catches up.
+   */
+  liveTail(symbol: string): Bar[];
+}
+
+export function createProxyFeed(options: ProxyFeedOptions = {}): Feed & LiquidationSource & LiveTailSource {
   const fetchImpl = options.fetch ?? globalThis.fetch.bind(globalThis);
   const SocketImpl = options.WebSocket ?? globalThis.WebSocket;
   const retryBaseMs = options.retryBaseMs ?? 500;
@@ -73,6 +84,9 @@ export function createProxyFeed(options: ProxyFeedOptions = {}): Feed & Liquidat
     for (const set of [...subs.values()]) for (const h of [...set]) h.onStatus?.(status);
   }
 
+  const tails = new Map<string, Bar[]>();
+  const liveTail = (symbol: string): Bar[] => tails.get(symbol.toUpperCase()) ?? [];
+
   // ---- history ------------------------------------------------------------------------------------
   async function history(req: HistoryRequest): Promise<Bar[]> {
     if (destroyed) throw new Error('feed is destroyed');
@@ -84,8 +98,9 @@ export function createProxyFeed(options: ProxyFeedOptions = {}): Feed & Liquidat
     pending.add(abort);
     try {
       const res = await fetchImpl(`${base}/api/history?${q}`, { signal: abort.signal });
-      const body = (await res.json().catch(() => null)) as { bars?: Bar[]; error?: string } | null;
+      const body = (await res.json().catch(() => null)) as { bars?: Bar[]; live?: Bar[]; error?: string } | null;
       if (!res.ok || !body || !Array.isArray(body.bars)) throw new Error(body?.error ?? `history request failed (HTTP ${res.status})`);
+      if (req.before === undefined) tails.set(req.symbol.toUpperCase(), Array.isArray(body.live) ? body.live : []);
       return body.bars;
     } finally {
       pending.delete(abort);
@@ -252,7 +267,7 @@ export function createProxyFeed(options: ProxyFeedOptions = {}): Feed & Liquidat
     liqSubs.clear();
   }
 
-  return { history, subscribe, destroy, liquidations, onLiquidation };
+  return { history, subscribe, destroy, liquidations, onLiquidation, liveTail };
 }
 
 function formatDelay(ms: number): string {
