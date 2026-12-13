@@ -251,6 +251,7 @@ The model exposes two scenes: the main one (grid, candles, axes, indicator panes
 - The series lives in typed arrays inside the model (`BarStore`) — not in globals, not in DOM nodes or attributes. Several charts on one page share nothing (`examples/embedded.html`).
 - Only the visible index range is turned into draw commands; batches are reused `Float32Array`s, so a frame allocates nothing per candle.
 - The store is bounded (`maxBars`, default 200,000; the oldest bars are dropped), and `destroy()` clears it.
+- **Timeframe switches are instant in the demo.** History is kept per symbol and timeframe for the session and the other timeframes are prefetched in the background; a switch paints from that cache at once and then refreshes the tail. Ticks received so far are replayed into the new series, so the live candle has no hole behind it. **To now** (or Home) jumps back to the newest bar after scrolling into the past.
 - **Live tail.** The vendor publishes a minute bar about 40 s after it closes and has no endpoint for the candle in progress, so the server keeps the tick stream open and aggregates the latest minutes itself; `/api/history` returns them as `live` next to the official bars (`ProxyFeed.liveTail(symbol)`). A page that has just loaded therefore shows whole recent candles, not ones that start mid-minute. A new minute opens at the previous close — measured against the vendor's own bars this matches to the cent (first-tick opens were off by $3.5 on average on BTC/USD).
 - The server compresses its responses when the client accepts gzip (2,000 bars: 166 kB → 38 kB on the wire) — on a phone that transfer is what the user waits for.
 - The Twelve Data key exists only in the server's environment (`.env`, git-ignored). It is sent upstream in headers and is never written to logs, URLs or the Docker image.
@@ -258,7 +259,7 @@ The model exposes two scenes: the main one (grid, candles, axes, indicator panes
 
 ## Liquidation events
 
-The demo can overlay liquidations on the heat layer. They are **events that already happened on one exchange** (OKX perpetual swaps, public API, no key), not a predictive "liquidation map", and the source is named in the UI. Price candles come from Twelve Data spot, so levels are close but not identical. Details and what was checked live: [docs/liquidations.md](docs/liquidations.md).
+The demo can overlay liquidations on the heat layer (the **Liquidations** toggle; off by default, like every other optional layer). They are **events that already happened on one exchange** (OKX perpetual swaps, public API, no key), not a predictive "liquidation map", and the source is named in the UI. Price candles come from Twelve Data spot, so levels are close but not identical. Details and what was checked live: [docs/liquidations.md](docs/liquidations.md).
 
 ## Repository map
 
