@@ -1430,7 +1430,7 @@ export class ChartModel {
       b.text(parts[3] + '  ' + parts[4], x, y, color);
     }
     if (store.source(index) === 'live' && plotWidth > 420) {
-      b.text(this.replay ? '● forming' : '● unconfirmed (built from ticks)', x, y, th.provisional, { size: 10 });
+      b.text(this.replay ? '● forming' : '● live candle', x, y, th.provisional, { size: 10 });
     }
     if (this.compare.length && this.compareCount) {
       // "Since the anchor" for the hovered bar (or the newest one on screen).

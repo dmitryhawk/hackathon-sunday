@@ -80,7 +80,7 @@ One line per feature: what it is and which pain it removes. The reasoning, limit
 | **Time-at-price profile** (`setProfile`) | Where price spent the most time in the visible range: point of control and 70% value area. | Profile tools are usually paid. Named honestly: time at price, not volume — the feed has no volume. |
 | **Heat layer** (`setHeat` / `addHeat`) | Any `(time, price, value, side)` points binned on the candles' own scales. The demo feeds it real liquidation events and names the source. | "Bring your own data" without an indicator scripting language. |
 | **Export and `describe()`** | Bars with derived columns as CSV/JSON for the visible range or everything; a compact JSON summary for an AI assistant or a log. | "Let me choose what to dump and analyse it in Excel / with AI" normally needs a paid plan or a hand-written indicator. |
-| **Honest data states** | Missing intervals are marked with a count; bars built from ticks are flagged "unconfirmed" until history confirms them; the demo shows feed state, the reason and the age of the last tick. | A chart that silently closes holes or hides a stale feed leads to wrong conclusions. |
+| **Honest data states** | Missing intervals are marked with a count; bars built from ticks are flagged "live candle" until history confirms them; the demo shows feed state, the reason and the age of the last tick. | A chart that silently closes holes or hides a stale feed leads to wrong conclusions. |
 | **Manual price scale** | Drag or wheel on the price axis; AUTO badge to go back. Auto-fit is the default. | Auto-scale that cannot be overridden hides context; a manual scale that cannot be reset hides the current price. |
 
 ## Integration in 20 lines
@@ -203,7 +203,7 @@ Every write goes through one rule set in [`src/core/bar-store.ts`](src/core/bar-
 | Out-of-order bar | Inserted at its place by binary search; the view does not jump. | "upsert: …insert out of order…" |
 | Random mix of duplicates and reordering | Converges to the same store as the clean stream. | "random stream with duplicates and reordering converges…" |
 | Missing interval | Not interpolated. The x-axis is index-based, so the hole takes no width; it is detected (`findGaps`) and marked on the chart. | "findGaps reports missing intervals" |
-| History lags behind the stream (Twelve Data: ~2 bars) | Every bar records where it came from (`history` / `live` / `backfill`); bars built from ticks carry a small "unconfirmed" marker. History is authoritative and replaces them; the demo re-syncs the tail every 60 s. | "history replaces a live-built bar…" |
+| History lags behind the stream (Twelve Data: ~2 bars) | Every bar records where it came from (`history` / `live` / `backfill`); bars built from ticks carry a small "live candle" marker. History is authoritative and replaces them; the demo re-syncs the tail every 60 s. | "history replaces a live-built bar…" |
 | Reconnect | `ProxyFeed` reconnects with backoff, resubscribes and reports `reconnecting → live`; the consumer then calls `history({ from })` and `mergeData()` to close the hole. | `tests/feed/proxy.test.ts` — "…server restart → reconnecting → live…" |
 | Garbage input (NaN, missing fields) | `'ignored'`, never an exception. | "upsert: …ignore invalid…" |
 | `destroy()` | Zero listeners, observers, pending frames, timers and DOM nodes afterwards; safe to call twice. | `tests/host/destroy.test.ts` (50 create/destroy rounds), `tests/host/input.test.ts` (replay timer) |
