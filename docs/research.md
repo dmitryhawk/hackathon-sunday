@@ -137,8 +137,9 @@ Charts realtime-updates demo (moved).
 | Price/volume profile built in | no (plugin example) | [unverified] | [unverified] | **yes** (`vbp` module) | **yes** (`VolumeProfile`) | no |
 
 ¹ `dist/index.js` is an ES-module entry that imports further chunks; its 506 / 146 kB is not the whole library and is
-not compared. Our own build is 54 / 19 kB with no dependencies. **uPlot's minified file is smaller than ours** (ours is
-smaller gzipped); the feature sets differ, so neither number proves anything beyond "same order of magnitude".
+not compared. Our own build had no dependencies and measured 54 / 19 kB when this table was made; after indicators,
+drawing tools, markers and series types were added it is **66 / 23 kB — larger than uPlot (50 / 22 kB) on both
+measures**. The feature sets differ, so the numbers say "same order of magnitude" and nothing more.
 
 Verdicts: **H8 supported** (and the documentation adds that uPlot and ECharts can switch to an ordinal axis, and that
 Highcharts Stock and amCharts are gapless by default or by a different axis class). **H9 partly refuted:** Highcharts

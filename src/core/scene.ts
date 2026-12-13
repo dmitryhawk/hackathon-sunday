@@ -2,7 +2,7 @@
  * Scene — the boundary between "what to draw" (core) and "how to draw it" (a renderer).
  *
  * The core never touches a canvas. It emits a flat list of batched primitives in CSS pixels;
- * a renderer executes them. The Canvas2D renderer is ~120 lines, and a Flutter CustomPainter
+ * a renderer executes them. The Canvas2D renderer is ~130 lines, and a Flutter CustomPainter
  * (or an SVG/string renderer for headless snapshots) needs only the same handful of cases.
  *
  * Batches are flat Float32Arrays reused between frames: a frame with 2000 candles allocates nothing.
