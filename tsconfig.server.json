@@ -1,0 +1,6 @@
+{
+  "//": "Server, feed adapters and tests: Node types on top of the base config (which deliberately has none).",
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "types": ["node"] },
+  "include": ["server", "tests", "src/feed"]
+}
