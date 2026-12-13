@@ -122,7 +122,7 @@ The chart follows its container through a `ResizeObserver`; there is nothing to 
 
 ## API
 
-`createChart(container, options?) → Chart`. Options: `timeframe`, `title`, `theme`, `timezoneOffsetMinutes`, `pricePrecision`, `barSpacing`, `rightMarginBars`, `maxBars`, `sessionGapSeconds`, `fontFamily`, `autoResize`, `pageScroll`.
+`createChart(container, options?) → Chart`. Options: `timeframe`, `title`, `theme`, `seriesType`, `timezoneOffsetMinutes`, `pricePrecision`, `barSpacing`, `rightMarginBars`, `maxBars`, `sessionGapSeconds`, `fontFamily`, `autoResize`, `pageScroll`.
 
 | Method | What it does |
 |---|---|
