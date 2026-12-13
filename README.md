@@ -7,7 +7,7 @@ No charting library, no framework: a DOM-free core, a Canvas renderer, a thin br
 
 *This image was produced by `npm run snapshot`: the DOM-free core builds a scene and a second, string-only renderer ([`src/render/svg-renderer.ts`](src/render/svg-renderer.ts)) turns it into SVG — no browser, no canvas. Data is synthetic.*
 
-- **Zero runtime dependencies** in `src/`. The library is one file: 53 kB minified, 19 kB gzipped (`dist/pulse-chart.min.js`).
+- **Zero runtime dependencies** in `src/`. The library is one file: 54 kB minified, 19 kB gzipped (`dist/pulse-chart.min.js`).
 - **Core without a browser.** `src/core` is type-checked without the DOM lib (`tsconfig.core.json`): using `document` there is a compile error.
 - **Live data done carefully.** History + ticks, duplicates, out-of-order and late ticks, holes, reconnects — each has one written rule and a test.
 - Why things are the way they are: [DECISIONS.md](DECISIONS.md). What the data vendor really sends: [docs/twelvedata-api.md](docs/twelvedata-api.md).
@@ -152,7 +152,7 @@ The chart follows its container through a `ResizeObserver`; there is nothing to 
 | `replay` | `{ time, playing, speed, done } \| null` | replay starts, advances, pauses or stops |
 | `measure` | `Measurement[]` | a measurement is pinned, removed or all are cleared |
 
-Input: drag to pan, wheel or pinch to zoom around the pointer, double-click to reset, arrow keys / `+` / `-` / `Home` when focused; on touch a tap pins the crosshair. Drag or wheel on the price axis to stretch the price scale by hand; an AUTO badge (or a double-click on the axis) returns to auto-fit.
+Input: drag to pan, wheel or pinch to zoom around the pointer (touch pinch, trackpad pinch in Chromium/Firefox via Ctrl+wheel and in Safari via gesture events), double-click to reset, arrow keys / `+` / `-` / `Home` when focused; on touch a tap pins the crosshair. Drag or wheel on the price axis to stretch the price scale by hand; an AUTO badge (or a double-click on the axis) returns to auto-fit.
 
 **Embedding in a scrolling page.** By default the chart owns every gesture over its area (`touch-action: none`, the wheel zooms) — right for a full-screen view. With `pageScroll: true` a plain wheel and a vertical swipe scroll the page, and the chart keeps horizontal drag, pinch and Ctrl/⌘ + wheel; see `examples/embedded.html`.
 
@@ -256,6 +256,6 @@ src/feed/      types (contract), proxy, mock, chaos, random
 server/        index (HTTP + WS relay), twelvedata (vendor adapter), liquidations (OKX)
 demo/          index.html + main.ts, harness.html + harness.ts
 examples/      vanilla.html, embedded.html
-tests/         core/, feed/, host/, render/ — 160 tests, node --test (1 marked `todo`: an open finding of our own review, with the expected behaviour written down)
+tests/         core/, feed/, host/, render/ — 166 tests, node --test
 docs/          twelvedata-api.md, liquidations.md   (in Russian: working notes of what was verified live)
 ```
