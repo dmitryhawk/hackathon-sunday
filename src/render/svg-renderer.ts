@@ -93,6 +93,14 @@ export function renderSceneToSVG(scene: Scene | readonly Scene[], options: SvgRe
           depth++;
           break;
         }
+        case 'polygon': {
+          if (cmd.count < 3) break;
+          const p = cmd.points;
+          let path = `M${n(p[0])} ${n(p[1])}`;
+          for (let i = 2, end = cmd.count * 2; i < end; i += 2) path += `L${n(p[i])} ${n(p[i + 1])}`;
+          out.push(`<path fill="${esc(cmd.color)}" d="${path}z"/>`);
+          break;
+        }
         case 'unclip': {
           if (depth > 0) { out.push('</g>'); depth--; }
           break;

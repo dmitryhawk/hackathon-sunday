@@ -58,7 +58,17 @@ export interface UnclipCommand {
   type: 'unclip';
 }
 
-export type Command = RectsCommand | LinesCommand | TextCommand | ClipCommand | UnclipCommand;
+/** A filled closed shape: area under a line series, marker arrows and circles. */
+export interface PolygonCommand {
+  type: 'polygon';
+  color: string;
+  /** x, y per vertex */
+  points: Float32Array;
+  /** number of vertices */
+  count: number;
+}
+
+export type Command = RectsCommand | LinesCommand | TextCommand | PolygonCommand | ClipCommand | UnclipCommand;
 
 export interface Scene {
   width: number;
@@ -141,6 +151,11 @@ export class SceneBuilder {
       padX: options.padX ?? 0,
       padY: options.padY ?? 0,
     });
+  }
+
+  /** A filled polygon. The caller owns `points` (x, y pairs); `count` is the number of vertices. */
+  polygon(color: string, points: Float32Array, count: number): void {
+    if (count >= 3) this.scene.commands.push({ type: 'polygon', color, points, count });
   }
 
   clip(x: number, y: number, w: number, h: number): void {

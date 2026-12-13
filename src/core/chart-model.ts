@@ -56,6 +56,8 @@ export interface ChartModelOptions {
   maxBars?: number;
   /** Text shown top-left before the OHLC legend, e.g. "BTC/USD". */
   title?: string;
+  /** Candles (default), a line through the closes, or the same line with a filled area. */
+  seriesType?: SeriesType;
   /**
    * Gaps longer than this many seconds are treated as normal market closures (weekends, nights)
    * and are not flagged. 0 = every missing interval is flagged (right for 24/7 markets).
@@ -110,6 +112,27 @@ export interface MeasurementStats {
   changePct: number;
   bars: number;
   seconds: number;
+}
+
+/** How the main series is drawn. The data is always OHLC bars; line and area use the close. */
+export type SeriesType = 'candles' | 'line' | 'area';
+
+/**
+ * A mark attached to a bar: a trade, a signal, an event. Anchored to time (and optionally a price),
+ * so it follows its bar through pan, zoom and timeframe changes.
+ */
+export interface Marker {
+  time: UTCSeconds;
+  /** 'above' / 'below' the bar (default 'above'), or at an exact `price`. */
+  position?: 'above' | 'below' | 'price';
+  price?: number;
+  shape?: 'arrowUp' | 'arrowDown' | 'circle' | 'square';
+  color?: string;
+  /** Short label drawn next to the mark. */
+  text?: string;
+  /** Longer text shown while the crosshair is on the mark's bar. */
+  tooltip?: string;
+  id?: string;
 }
 
 /** One comparison line as the caller supplies it. */
@@ -188,6 +211,11 @@ export class ChartModel {
   private compareCount = 0;
   private mainPct: number | null = null;
 
+  private seriesKind: SeriesType = 'candles';
+  private areaPoints = new Float32Array(256);
+  /** Markers sorted by time. */
+  private markers: Marker[] = [];
+
   private measures: Measurement[] = [];
   private draft: Measurement | null = null;
   private nextMeasureId = 1;
@@ -206,6 +234,7 @@ export class ChartModel {
     this.timeframe = isTimeframe(options.timeframe) ? options.timeframe : '1m';
     this.theme = { ...DARK_THEME, ...options.theme };
     this.title = options.title ?? '';
+    if (isSeriesType(options.seriesType)) this.seriesKind = options.seriesType;
     this.rightMargin = options.rightMarginBars ?? 6;
     this.initialSpacing = options.barSpacing ?? 8;
     this.tzOffset = Number.isFinite(options.timezoneOffsetMinutes) ? (options.timezoneOffsetMinutes as number) : 0;
@@ -383,8 +412,172 @@ export class ChartModel {
     this.invalidate();
   }
 
+  // --------------------------------------------------------- series type
+
+  get seriesType(): SeriesType {
+    return this.seriesKind;
+  }
+
+  /** Switch between candles, line and area. Data, viewport and every layer stay as they are. */
+  setSeriesType(type: SeriesType): void {
+    if (!isSeriesType(type) || type === this.seriesKind) return;
+    this.seriesKind = type;
+    this.invalidate();
+  }
+
+  // -------------------------------------------------------------- markers
+
+  /** Replace all markers (null / [] removes them). Invalid entries are dropped, not thrown on. */
+  setMarkers(markers: readonly Marker[] | null): void {
+    this.markers = Array.isArray(markers) ? markers.filter(isMarker).sort((a, b) => a.time - b.time) : [];
+    this.invalidate();
+  }
+
+  /** Add markers, keeping time order. A marker with an `id` that already exists replaces the old one. */
+  addMarkers(markers: readonly Marker[]): void {
+    if (!Array.isArray(markers)) return;
+    let changed = false;
+    for (const m of markers) {
+      if (!isMarker(m)) continue;
+      if (m.id !== undefined) {
+        const old = this.markers.findIndex((x) => x.id === m.id);
+        if (old >= 0) this.markers.splice(old, 1);
+      }
+      let i = this.markers.length;
+      while (i > 0 && this.markers[i - 1].time > m.time) i--;
+      this.markers.splice(i, 0, m);
+      changed = true;
+    }
+    if (this.markers.length > 5000) this.markers.splice(0, this.markers.length - 5000);
+    if (changed) this.invalidate();
+  }
+
+  getMarkers(): Marker[] {
+    return this.markers.map((m) => ({ ...m }));
+  }
+
+  /** Markers attached to one bar (respecting replay: nothing from the hidden future). */
+  markersAt(index: number): Marker[] {
+    const data = this.data;
+    if (index < 0 || index >= data.size || !this.markers.length) return [];
+    const from = data.time(index);
+    const to = index + 1 < data.size ? data.time(index + 1) : from + this.barSeconds;
+    const limit = this.replay ? Math.min(to, this.replay.time) : to;
+    const out: Marker[] = [];
+    for (let i = this.firstMarkerAt(from); i < this.markers.length && this.markers[i].time < limit; i++) out.push(this.markers[i]);
+    return out;
+  }
+
+  private firstMarkerAt(time: UTCSeconds): number {
+    let lo = 0;
+    let hi = this.markers.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (this.markers[mid].time < time) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  }
+
+  private drawMarkers(b: SceneBuilder, range: IndexRange, plotWidth: number, plotHeight: number): void {
+    const markers = this.markers;
+    if (!markers.length) return;
+    const data = this.data;
+    const th = this.theme;
+    const step = this.barSeconds;
+    const pr = this.priceRange;
+    const end = Math.min(data.time(range.to) + step, this.replay ? this.replay.time : Infinity);
+    const size = clamp(this.vp.spacing * 0.9, 7, 12);
+    const half = size / 2;
+    // several marks on one bar stack outwards instead of covering each other
+    const stacked = new Map<number, number>();
+    for (let i = this.firstMarkerAt(data.time(range.from)); i < markers.length && markers[i].time < end; i++) {
+      const m = markers[i];
+      let index = data.lowerBound(Math.floor(m.time / step) * step);
+      if (index >= data.size || data.time(index) > m.time) index--;
+      if (index < range.from || index > range.to) continue;
+      const position = m.position === 'price' && Number.isFinite(m.price) ? 'price' : m.position === 'below' ? 'below' : 'above';
+      const shape = m.shape ?? (position === 'below' ? 'arrowUp' : position === 'above' ? 'arrowDown' : 'circle');
+      const color = m.color ?? (shape === 'arrowUp' ? th.up : shape === 'arrowDown' ? th.down : th.provisional);
+      const x = indexToX(this.vp, plotWidth, index);
+      const key = index * 3 + (position === 'above' ? 0 : position === 'below' ? 1 : 2);
+      const level = stacked.get(key) ?? 0;
+      stacked.set(key, level + 1);
+      const gap = 6 + level * (size + (m.text ? 15 : 4));
+      // In a line/area chart there is no wick to stand clear of: hang the mark on the close.
+      const top = this.seriesKind === 'candles' ? data.high(index) : data.close(index);
+      const bottom = this.seriesKind === 'candles' ? data.low(index) : data.close(index);
+      const y =
+        position === 'price'
+          ? priceToY(pr, plotHeight, m.price as number)
+          : position === 'above'
+            ? priceToY(pr, plotHeight, top) - gap - half
+            : priceToY(pr, plotHeight, bottom) + gap + half;
+      if (y < -size || y > plotHeight + size) continue;
+      if (shape === 'square') {
+        b.rects(color).push(x - half, y - half, size, size);
+      } else if (shape === 'circle') {
+        const pts = new Float32Array(24);
+        for (let k = 0; k < 12; k++) {
+          const a = (k / 12) * Math.PI * 2;
+          pts[k * 2] = x + Math.cos(a) * half;
+          pts[k * 2 + 1] = y + Math.sin(a) * half;
+        }
+        b.polygon(color, pts, 12);
+      } else {
+        const up = shape === 'arrowUp';
+        const pts = new Float32Array(6);
+        pts[0] = x;
+        pts[1] = up ? y - half : y + half;
+        pts[2] = x - half;
+        pts[3] = up ? y + half : y - half;
+        pts[4] = x + half;
+        pts[5] = pts[3];
+        b.polygon(color, pts, 3);
+      }
+      if (m.text && this.vp.spacing >= 2) {
+        const above = position !== 'below';
+        b.text(m.text, x, above ? y - half - 8 : y + half + 8, color, { align: 'center', size: 10, bold: true });
+      }
+    }
+  }
+
+  /** Line through the closes; with 'area' also a fill down to the bottom of the plot. */
+  private drawLineSeries(b: SceneBuilder, range: IndexRange, plotWidth: number, plotHeight: number): void {
+    const data = this.data;
+    const th = this.theme;
+    const pr = this.priceRange;
+    const n = range.to - range.from + 1;
+    if (this.seriesKind === 'area' && n >= 2) {
+      const needed = (n + 2) * 2;
+      if (this.areaPoints.length < needed) this.areaPoints = new Float32Array(needed * 2);
+      const pts = this.areaPoints;
+      for (let i = 0; i < n; i++) {
+        pts[i * 2] = indexToX(this.vp, plotWidth, range.from + i);
+        pts[i * 2 + 1] = priceToY(pr, plotHeight, data.close(range.from + i));
+      }
+      pts[n * 2] = pts[(n - 1) * 2];
+      pts[n * 2 + 1] = plotHeight;
+      pts[n * 2 + 2] = pts[0];
+      pts[n * 2 + 3] = plotHeight;
+      b.polygon(th.areaFill, pts, n + 2);
+    }
+    const line = b.lines(th.line, 1.8);
+    let px = indexToX(this.vp, plotWidth, range.from);
+    let py = priceToY(pr, plotHeight, data.close(range.from));
+    if (n === 1) line.push(px - 2, py, px + 2, py); // a single point is still something to look at
+    for (let i = range.from + 1; i <= range.to; i++) {
+      const x = indexToX(this.vp, plotWidth, i);
+      const y = priceToY(pr, plotHeight, data.close(i));
+      line.push(px, py, x, y);
+      px = x;
+      py = y;
+    }
+  }
+
   /** Drop every series and layer the model holds (called by the host on destroy). */
   dispose(): void {
+    this.markers = [];
     this.replay = null;
     this.store.clear();
     this.compare = [];
@@ -1066,8 +1259,10 @@ export class ChartModel {
     b.clip(0, 0, plotWidth, plotHeight);
     this.drawProfile(b, range, plotWidth, plotHeight);
     this.drawGaps(b, range, plotWidth, plotHeight);
-    this.drawCandles(b, range, plotWidth, plotHeight);
+    if (this.seriesKind === 'candles') this.drawCandles(b, range, plotWidth, plotHeight);
+    else this.drawLineSeries(b, range, plotWidth, plotHeight);
     this.drawCompare(b, range, plotWidth, plotHeight);
+    this.drawMarkers(b, range, plotWidth, plotHeight);
     this.drawHeat(b, range, plotWidth, plotHeight);
     for (const m of this.measures) this.drawMeasure(b, m, plotWidth, plotHeight);
     b.unclip();
@@ -1432,6 +1627,20 @@ export class ChartModel {
     if (store.source(index) === 'live' && plotWidth > 420) {
       b.text(this.replay ? '● forming' : '● live candle', x, y, th.provisional, { size: 10 });
     }
+    if (info) {
+      // Marker tooltips for the bar under the crosshair, next to the crosshair line.
+      const notes = this.markersAt(info.index).filter((m) => m.tooltip || m.text);
+      const left = info.x < plotWidth - 240;
+      for (let k = 0; k < notes.length && k < 4; k++) {
+        b.text(notes[k].tooltip ?? notes[k].text ?? '', left ? info.x + 10 : info.x - 10, 66 + k * 19, th.labelText, {
+          size: 10,
+          align: left ? 'left' : 'right',
+          background: th.labelBackground,
+          padX: 6,
+          padY: 4,
+        });
+      }
+    }
     if (this.compare.length && this.compareCount) {
       // "Since the anchor" for the hovered bar (or the newest one on screen).
       const at = clamp(index - this.compareFrom, 0, this.compareCount - 1);
@@ -1483,6 +1692,14 @@ function formatDuration(seconds: number): string {
   if (d > 0) return d + 'd' + (h ? ' ' + h + 'h' : '');
   if (h > 0) return h + 'h' + (m ? ' ' + m + 'm' : '');
   return m + 'm';
+}
+
+function isSeriesType(t: unknown): t is SeriesType {
+  return t === 'candles' || t === 'line' || t === 'area';
+}
+
+function isMarker(m: Marker | null | undefined): m is Marker {
+  return !!m && Number.isFinite(m.time) && (m.position !== 'price' || Number.isFinite(m.price));
 }
 
 function isHeatPoint(p: HeatPoint | null | undefined): p is HeatPoint {

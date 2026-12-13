@@ -186,8 +186,9 @@ What the sample says, including against us:
    TradingView product behind a plan, and Highcharts Stock / amCharts ship measurement and profile. What the evidence
    does support: among the embeddable libraries we read, **none documents a replay and none documents a comparison
    base the user can choose** — every one uses the first (visible) value.
-3. **Known gaps we chose not to close today:** multiple panes and series markers, the two most-upvoted Lightweight
-   Charts requests. [inference] Markers would be cheap on top of the existing heat layer; panes would not.
+3. **One gap closed, one left open.** Series markers were added after this research (and a line / area series
+   type, since the brief speaks of "series"). Multiple panes — the most-upvoted Lightweight Charts request in the
+   sample — were not: they touch layout, scales and hit-testing everywhere.
 4. **Architecture choices the documentation backs up:** an ordinal time axis is what Lightweight Charts and Highcharts
    Stock use by default [fact]; an update path that accepts out-of-order bars is not the default elsewhere
    (Lightweight Charts needs `historicalUpdate`, ECharts' `appendData` does not cover candlesticks) [fact]; touch is

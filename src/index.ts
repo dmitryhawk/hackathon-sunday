@@ -10,6 +10,8 @@ export type {
   CompareInfo,
   CompareInput,
   CrosshairInfo,
+  Marker,
+  SeriesType,
   VisibleRangeInfo,
   Layout,
   Measurement,

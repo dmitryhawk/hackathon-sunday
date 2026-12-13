@@ -3,7 +3,7 @@
  * this file is what an integrator would write.
  */
 import { createChart, DEFAULT_EXPORT_FIELDS, EXPORT_FIELDS, findGaps, TIMEFRAMES } from '../src/index.ts';
-import type { ExportField, Timeframe } from '../src/index.ts';
+import type { ExportField, Marker, SeriesType, Timeframe } from '../src/index.ts';
 import { createProxyFeed } from '../src/feed/proxy.ts';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -21,6 +21,8 @@ let unsubscribeLiq = (): void => {};
 let unsubscribeCompare: (() => void)[] = [];
 const compareSet = new Set<string>();
 let liqOn = params.get('liq') !== '0';
+let marksOn = false;
+let lastLiquidations: { time: number; price: number; size: number; side: 'long' | 'short' }[] = [];
 let generation = 0; // guards against responses that arrive after the user switched symbol/timeframe
 let loadingOlder = false;
 let noMoreHistory = false;
@@ -54,6 +56,7 @@ async function load(): Promise<void> {
     const bars = await feed.history({ symbol, timeframe, limit: 1000 });
     if (gen !== generation) return;
     chart.setData(bars, { timeframe });
+    refreshMarks();
   } catch (err) {
     if (gen !== generation) return;
     toast('History failed: ' + (err as Error).message, 'error');
@@ -112,7 +115,8 @@ async function loadLiquidations(gen: number): Promise<void> {
   unsubscribeLiq();
   unsubscribeLiq = (): void => {};
   chart.setHeat(null);
-  if (!liqOn) return;
+  lastLiquidations = [];
+  if (!liqOn) return refreshMarks();
   const unit = symbol.split('/')[0];
   const toHeat = (e: { time: number; price: number; size: number; side: 'long' | 'short' }) => ({
     time: e.time,
@@ -125,6 +129,8 @@ async function loadLiquidations(gen: number): Promise<void> {
     if (gen !== generation || !liqOn) return;
     if (source === 'none') return; // no derivatives venue for this symbol: show nothing rather than something made up
     chart.setHeat(events.map(toHeat), { label: 'Liquidations · ' + source, unit });
+    lastLiquidations = events;
+    refreshMarks();
     unsubscribeLiq = feed.onLiquidation(symbol, (e) => {
       if (gen === generation) chart.addHeat([toHeat(e)]);
     });
@@ -253,6 +259,59 @@ document.addEventListener('keydown', (e) => {
   const typing = e.target instanceof HTMLElement && /^(INPUT|TEXTAREA)$/.test(e.target.tagName);
   if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === 'f' || e.key === 'F') void toggleFullscreen();
+});
+
+// ---- series type
+const SERIES: [SeriesType, string, string][] = [
+  ['candles', 'Candles', 'Open, high, low and close of every bar'],
+  ['line', 'Line', 'A line through the closes'],
+  ['area', 'Area', 'The same line with a filled area'],
+];
+for (const [type, label, hint] of SERIES) {
+  const b = document.createElement('button');
+  b.textContent = label;
+  b.title = hint;
+  b.setAttribute('aria-pressed', String(type === 'candles'));
+  b.addEventListener('click', () => {
+    chart.setSeriesType(type);
+    $('series-type').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  });
+  $('series-type').appendChild(b);
+}
+
+// ---- marks
+// A demonstration of the marker API with things that are true of the data on screen:
+// the extremes of the loaded range and the largest liquidation events.
+function refreshMarks(): void {
+  if (!marksOn) return chart.setMarkers(null);
+  const marks: Marker[] = [];
+  // Extremes of what is on screen at the moment the marks are placed; the marks then stay on those bars.
+  const summary = chart.describe('visible');
+  const unit = symbol.split('/')[0];
+  if (summary) {
+    const price = (v: number): string => v.toLocaleString('en', { maximumFractionDigits: 2 });
+    marks.push({ id: 'high', time: Date.parse(summary.high.at) / 1000, position: 'above', shape: 'arrowDown', text: 'High', tooltip: 'High of the range that was on screen: ' + price(summary.high.price) });
+    marks.push({ id: 'low', time: Date.parse(summary.low.at) / 1000, position: 'below', shape: 'arrowUp', text: 'Low', tooltip: 'Low of the range that was on screen: ' + price(summary.low.price) });
+  }
+  const first = summary ? Date.parse(summary.from) / 1000 : 0;
+  const biggest = lastLiquidations.filter((e) => e.time >= first).sort((a, b) => b.size - a.size).slice(0, 3);
+  biggest.forEach((e, i) => {
+    marks.push({
+      id: 'liq' + i,
+      time: e.time,
+      position: 'price',
+      price: e.price,
+      shape: 'circle',
+      color: e.side === 'long' ? '#ef5350' : '#26a69a',
+      tooltip: `Liquidated ${e.side}: ${e.size.toFixed(4)} ${unit} at ${e.price.toLocaleString('en')}`,
+    });
+  });
+  chart.setMarkers(marks);
+}
+$('marks').addEventListener('click', () => {
+  marksOn = !marksOn;
+  $('marks').setAttribute('aria-pressed', String(marksOn));
+  refreshMarks();
 });
 
 // ---- compare

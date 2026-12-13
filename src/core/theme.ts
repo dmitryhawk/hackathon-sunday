@@ -22,6 +22,9 @@ export interface Theme {
   heatUp: string;
   heatDown: string;
   heatNeutral: string;
+  /** Line / area series. */
+  line: string;
+  areaFill: string;
   fontSize: number;
 }
 
@@ -44,6 +47,8 @@ export const DARK_THEME: Theme = {
   heatUp: '38,166,154',
   heatDown: '239,83,80',
   heatNeutral: '210,153,34',
+  line: '#58a6ff',
+  areaFill: 'rgba(88,166,255,0.14)',
   fontSize: 11,
 };
 
@@ -66,5 +71,7 @@ export const LIGHT_THEME: Theme = {
   heatUp: '26,157,143',
   heatDown: '224,67,63',
   heatNeutral: '154,103,0',
+  line: '#0969da',
+  areaFill: 'rgba(9,105,218,0.12)',
   fontSize: 11,
 };

@@ -96,6 +96,16 @@ export class CanvasRenderer {
           ctx.fillText(cmd.text, cmd.x, cmd.y);
           break;
         }
+        case 'polygon': {
+          const p = cmd.points;
+          ctx.fillStyle = cmd.color;
+          ctx.beginPath();
+          ctx.moveTo(p[0], p[1]);
+          for (let i = 2, n = cmd.count * 2; i < n; i += 2) ctx.lineTo(p[i], p[i + 1]);
+          ctx.closePath();
+          ctx.fill();
+          break;
+        }
         case 'clip': {
           ctx.save();
           this.clipDepth++;

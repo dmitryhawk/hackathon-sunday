@@ -86,6 +86,7 @@
       .bar #symbol { order: 0; }
       .bar #timeframes { order: 2; flex: 1 0 100%; }
       .bar #timeframes button { flex: 1; min-width: 0; padding: 6px 0; }
+      .bar #series-type { order: 3; }
       .bar-main > button { order: 3; flex: 1 1 auto; }
       #status-text { max-width: 40vw; }
       .transport .segmented button { min-width: 28px; padding: 5px 6px; }
@@ -109,6 +110,8 @@
       <ul class="menu" id="symbol-menu" role="listbox" aria-label="Symbol"></ul>
     </div>
     <span class="segmented" id="timeframes" role="group" aria-label="Timeframe"></span>
+    <span class="segmented" id="series-type" role="group" aria-label="Series type"></span>
+    <button id="marks" class="toggle" aria-pressed="false" title="Marks on bars: the high and low of the range on screen and its three largest liquidations. Hover a marked bar for details.">Marks</button>
     <button id="compare" class="toggle" aria-pressed="false" aria-haspopup="dialog" aria-expanded="false" title="Overlay other instruments as % change from one anchor point you choose">Compare</button>
     <button id="measure" class="toggle" aria-pressed="false" title="Drag to measure. Measurements stay pinned through pan, zoom and timeframe changes. Double-click a measurement to remove it. Shift+drag measures at any time.">Measure</button>
     <button id="measure-clear" class="ghost-x" title="Remove all measurements" hidden>Clear</button>

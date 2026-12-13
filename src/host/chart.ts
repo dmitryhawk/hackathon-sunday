@@ -14,7 +14,9 @@ import type {
   CompareInfo,
   CompareInput,
   CrosshairInfo,
+  Marker,
   Measurement,
+  SeriesType,
   VisibleRangeInfo,
 } from '../core/chart-model.ts';
 import type { ExportField } from '../core/export.ts';
@@ -97,6 +99,11 @@ export interface Chart {
   setHeat(points: readonly HeatPoint[] | null, options?: { label?: string; unit?: string }): void;
   /** Append live heat points. */
   addHeat(points: readonly HeatPoint[]): void;
+  /** Draw the main series as candles, a line through the closes, or a filled area. */
+  setSeriesType(type: SeriesType): void;
+  /** Marks attached to bars (trades, signals, events). Null removes them. */
+  setMarkers(markers: readonly Marker[] | null): void;
+  addMarkers(markers: readonly Marker[]): void;
   /**
    * Comparison lines, rebased onto the main price scale at an explicit anchor bar (the 0% point).
    * The anchor is a moment in time: drag its line, or call setCompareAnchor. [] removes the lines.
@@ -722,6 +729,21 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
     addHeat(points) {
       if (!guard()) return;
       model.addHeat(points);
+      requestFrame();
+    },
+    setSeriesType(type) {
+      if (!guard()) return;
+      model.setSeriesType(type);
+      requestFrame();
+    },
+    setMarkers(markers) {
+      if (!guard()) return;
+      model.setMarkers(markers);
+      requestFrame();
+    },
+    addMarkers(markers) {
+      if (!guard()) return;
+      model.addMarkers(markers);
       requestFrame();
     },
     setCompare(series) {
