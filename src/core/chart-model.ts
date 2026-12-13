@@ -429,7 +429,10 @@ export class ChartModel {
 
   /** Replace all markers (null / [] removes them). Invalid entries are dropped, not thrown on. */
   setMarkers(markers: readonly Marker[] | null): void {
-    this.markers = Array.isArray(markers) ? markers.filter(isMarker).sort((a, b) => a.time - b.time) : [];
+    // Copies, so a caller mutating its own objects later cannot change the chart behind its back;
+    // and the same cap as addMarkers (the newest are kept).
+    const list = Array.isArray(markers) ? markers.filter(isMarker).map((m) => ({ ...m })).sort((a, b) => a.time - b.time) : [];
+    this.markers = list.length > 5000 ? list.slice(list.length - 5000) : list;
     this.invalidate();
   }
 
@@ -445,7 +448,7 @@ export class ChartModel {
       }
       let i = this.markers.length;
       while (i > 0 && this.markers[i - 1].time > m.time) i--;
-      this.markers.splice(i, 0, m);
+      this.markers.splice(i, 0, { ...m });
       changed = true;
     }
     if (this.markers.length > 5000) this.markers.splice(0, this.markers.length - 5000);
