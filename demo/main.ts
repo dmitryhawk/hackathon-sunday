@@ -178,6 +178,43 @@ chart.on('visibleRange', (range) => {
   $('live').style.visibility = show ? 'visible' : 'hidden';
 });
 
+// ---- expand / full screen
+// Two layers: (1) our own toolbar is hidden and the chart takes the page — works everywhere;
+// (2) the Fullscreen API on top where the browser offers it (not on iPhone Safari, which allows it for video only).
+const ICON_EXPAND = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2H2v4M10 2h4v4M6 14H2v-4M10 14h4v-4"/></svg>';
+const ICON_COLLAPSE = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 6h4V2M14 6h-4V2M2 10h4v4M14 10h-4v4"/></svg>';
+const fsButton = $('fs');
+
+function setExpanded(on: boolean, viaFullscreenEvent = false): void {
+  document.body.classList.toggle('expanded', on);
+  fsButton.innerHTML = on ? ICON_COLLAPSE : ICON_EXPAND;
+  fsButton.setAttribute('aria-pressed', String(on));
+  fsButton.title = on ? 'Back to the toolbar (F or Esc)' : 'Expand the chart (F)';
+  fsButton.setAttribute('aria-label', on ? 'Collapse the chart' : 'Expand the chart');
+  if (viaFullscreenEvent) return;
+  const root = document.documentElement;
+  if (on && root.requestFullscreen && !document.fullscreenElement) {
+    root.requestFullscreen().catch(() => {
+      /* not allowed here (e.g. inside an iframe without permission): the page-level expand still applies */
+    });
+  } else if (!on && document.fullscreenElement) {
+    void document.exitFullscreen();
+  }
+}
+
+setExpanded(false);
+fsButton.addEventListener('click', () => setExpanded(!document.body.classList.contains('expanded')));
+// Leaving full screen with the browser's own Esc must bring the toolbar back too.
+document.addEventListener('fullscreenchange', () => {
+  if (!document.fullscreenElement && document.body.classList.contains('expanded')) setExpanded(false, true);
+});
+document.addEventListener('keydown', (e) => {
+  const typing = e.target instanceof HTMLElement && /^(INPUT|TEXTAREA)$/.test(e.target.tagName);
+  if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === 'f' || e.key === 'F') setExpanded(!document.body.classList.contains('expanded'));
+  else if (e.key === 'Escape' && document.body.classList.contains('expanded') && !chart.replay.getState()) setExpanded(false);
+});
+
 // ---- compare
 const comparePanel = $('compare-panel');
 const compareButton = $('compare');

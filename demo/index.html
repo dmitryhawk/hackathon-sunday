@@ -42,6 +42,12 @@
     #stage[data-picking="true"] #chart { cursor: cell; }
     #stage[data-picking="true"]::after { content: "Click a bar to start the replay from it  ·  Esc to cancel"; position: absolute; top: 44px; left: 50%; transform: translateX(-50%); background: #d29922; color: #0e1116; font-weight: 600; padding: 6px 12px; border-radius: 8px; pointer-events: none; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
 
+    /* Expand: the chart takes the whole page (and the whole screen where the browser allows it). */
+    #fs { position: absolute; top: 6px; right: 6px; z-index: 6; width: 32px; height: 32px; padding: 0; display: inline-grid; place-items: center; border-radius: 9px; background: rgba(22,27,34,.78); backdrop-filter: blur(6px); color: #c9d1d9; }
+    #fs:hover { color: #fff; border-color: #58a6ff; }
+    body.expanded .bar { display: none; }
+    body.expanded .popover { display: none !important; }
+
     /* Replay transport: floats over the chart, bottom centre. */
     .transport { position: absolute; left: 50%; bottom: 44px; transform: translateX(-50%); display: none; align-items: center; gap: 8px; padding: 6px; background: rgba(22,27,34,.92); backdrop-filter: blur(8px); border: 1px solid #2a313c; border-radius: 14px; box-shadow: 0 12px 32px rgba(0,0,0,.5); z-index: 5; white-space: nowrap; }
     .transport[data-on="true"] { display: inline-flex; }
@@ -109,6 +115,7 @@
   </div>
   <div id="stage">
     <div id="chart"></div>
+    <button id="fs" title="Expand the chart (F)" aria-label="Expand the chart" aria-pressed="false"></button>
     <div class="transport" id="transport" data-on="false" role="toolbar" aria-label="Replay controls">
       <button class="icon primary" id="rp-play" title="Play / pause (Space)" aria-label="Play"></button>
       <button class="icon" id="rp-step" title="Step forward (→)" aria-label="Step forward">

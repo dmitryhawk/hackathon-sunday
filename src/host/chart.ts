@@ -326,7 +326,9 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
       downAt = e.timeStamp;
       moved = 0;
       const at = zone(start);
-      scalingAxis = pointers.size === 1 && at === 'priceAxis';
+      // Mouse/pen only: on a touch screen the axis sits right where a thumb rests, and an accidental
+      // drag there silently switched the scale to manual. Fingers still pan and pinch the plot.
+      scalingAxis = pointers.size === 1 && at === 'priceAxis' && e.pointerType !== 'touch';
       draggingAnchor = pointers.size === 1 && nearAnchor(start, e.pointerType === 'touch');
       if (!draggingAnchor && pointers.size === 1 && at === 'plot' && (measureMode || e.shiftKey)) {
         measuring = model.beginMeasure(start.x, start.y);
