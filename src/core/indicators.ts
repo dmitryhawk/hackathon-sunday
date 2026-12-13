@@ -152,3 +152,107 @@ export function bollinger(store: BarStore, period: number, multiplier = 2, out?:
   }
   return bands;
 }
+
+/**
+ * Relative Strength Index of the close with Wilder's smoothing.
+ * It needs `period` price CHANGES, so the first value is at index `period`; before that NaN.
+ * Range 0…100. No losses in the window → 100, no gains → 0, a flat series (neither) → 50.
+ */
+export function rsi(store: BarStore, period = 14, out?: Float64Array): Float64Array {
+  const n = store.size;
+  const p = normalizePeriod(period);
+  const res = target(out, n);
+  if (p >= n) return res.fill(NaN);
+  res.fill(NaN, 0, p);
+  let gain = 0;
+  let loss = 0;
+  let previous = store.close(0);
+  // seed: plain averages of the first `period` gains and losses
+  for (let i = 1; i <= p; i++) {
+    const close = store.close(i);
+    const change = close - previous;
+    if (change > 0) gain += change;
+    else loss -= change;
+    previous = close;
+  }
+  gain /= p;
+  loss /= p;
+  res[p] = rsiValue(gain, loss);
+  // Wilder: each new change replaces 1/period of the running average
+  for (let i = p + 1; i < n; i++) {
+    const close = store.close(i);
+    const change = close - previous;
+    gain = (gain * (p - 1) + (change > 0 ? change : 0)) / p;
+    loss = (loss * (p - 1) + (change < 0 ? -change : 0)) / p;
+    res[i] = rsiValue(gain, loss);
+    previous = close;
+  }
+  return res;
+}
+
+function rsiValue(gain: number, loss: number): number {
+  if (loss === 0) return gain === 0 ? 50 : 100;
+  return 100 - 100 / (1 + gain / loss);
+}
+
+export interface Macd {
+  macd: Float64Array;
+  signal: Float64Array;
+  histogram: Float64Array;
+}
+
+/**
+ * MACD of the close: `macd` = EMA(fast) − EMA(slow), `signal` = EMA(signalPeriod) of the macd line,
+ * `histogram` = macd − signal. Every EMA is seeded with the SMA of its first `period` inputs, exactly like `ema()`.
+ *
+ * Where each line starts: macd at index slow − 1 (the first bar with both averages), signal and histogram at
+ * slow − 1 + signalPeriod − 1. Before that NaN.
+ * If `fast` is larger than `slow` the two are swapped (the conventional sign is kept); if they are equal the
+ * macd line is 0 wherever it is defined.
+ */
+export function macd(store: BarStore, fast = 12, slow = 26, signalPeriod = 9, out?: Macd): Macd {
+  const n = store.size;
+  let pf = normalizePeriod(fast);
+  let ps = normalizePeriod(slow);
+  if (pf > ps) [pf, ps] = [ps, pf];
+  const pg = normalizePeriod(signalPeriod);
+  const line = target(out?.macd, n);
+  const signal = target(out?.signal, n);
+  const histogram = target(out?.histogram, n);
+  const result: Macd = out && out.macd === line && out.signal === signal && out.histogram === histogram ? out : { macd: line, signal, histogram };
+  line.fill(NaN, 0, Math.min(n, ps - 1));
+  signal.fill(NaN, 0, Math.min(n, ps + pg - 2));
+  histogram.fill(NaN, 0, Math.min(n, ps + pg - 2));
+  if (ps > n) return result;
+
+  const kf = 2 / (pf + 1);
+  const ks = 2 / (ps + 1);
+  const kg = 2 / (pg + 1);
+  let f = 0; // running sum until index pf − 1, then the fast EMA
+  let s = 0; // running sum until index ps − 1, then the slow EMA
+  let g = 0; // running sum of the first pg macd values, then the signal EMA
+  const firstSignal = ps + pg - 2;
+  for (let i = 0; i < n; i++) {
+    const close = store.close(i);
+    if (i < pf - 1) f += close;
+    else if (i === pf - 1) f = (f + close) / pf;
+    else f += (close - f) * kf;
+    if (i < ps - 1) {
+      s += close;
+      continue;
+    }
+    if (i === ps - 1) s = (s + close) / ps;
+    else s += (close - s) * ks;
+
+    const m = f - s;
+    line[i] = m;
+    if (i < firstSignal) g += m;
+    else {
+      if (i === firstSignal) g = (g + m) / pg;
+      else g += (m - g) * kg;
+      signal[i] = g;
+      histogram[i] = m - g;
+    }
+  }
+  return result;
+}

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BarStore } from '../../src/core/bar-store.ts';
-import { bollinger, ema, normalizePeriod, sma } from '../../src/core/indicators.ts';
+import { bollinger, ema, macd, normalizePeriod, rsi, sma } from '../../src/core/indicators.ts';
 
 const T0 = 1_800_000_000;
 function storeOf(closes: number[], maxBars = 2_000_000): BarStore {
@@ -271,4 +271,185 @@ test('near-flat windows are exact, and a long flat stretch stays O(1) per bar', 
   assert.equal(wide.upper[999_999], 100.25);
   assert.equal(wide.lower[500_000], 100.25);
   assert.ok(ms < 500, `flat 1M with period 5000 took ${ms.toFixed(0)} ms`);
+});
+
+// ----------------------------------------------------------------------------------------------- RSI
+
+test('RSI: hand calculation with Wilder smoothing', () => {
+  // closes: 10, 11, 13, 12, 15, 14, 18, 17 → changes +1, +2, −1, +3, −1, +4, −1
+  const r = rsi(storeOf(CLOSES), 3);
+  assert.equal(r.length, 8);
+  assert.equal(nanPrefix(r), 3, 'needs `period` changes: first value at index `period`');
+  // seed over the first 3 changes: avgGain = 3/3 = 1, avgLoss = 1/3
+  let g = 1, l = 1 / 3;
+  near(r[3], 100 - 100 / (1 + g / l), 1e-12); // 75
+  near(r[3], 75, 1e-12);
+  // +3
+  g = (g * 2 + 3) / 3; l = (l * 2 + 0) / 3;
+  near(r[4], 100 - 100 / (1 + g / l), 1e-12);
+  // −1
+  g = (g * 2 + 0) / 3; l = (l * 2 + 1) / 3;
+  near(r[5], 100 - 100 / (1 + g / l), 1e-12);
+  // +4
+  g = (g * 2 + 4) / 3; l = (l * 2 + 0) / 3;
+  near(r[6], 100 - 100 / (1 + g / l), 1e-12);
+  // −1
+  g = (g * 2 + 0) / 3; l = (l * 2 + 1) / 3;
+  near(r[7], 100 - 100 / (1 + g / l), 1e-12);
+  near(r[7], 71.64179104477611, 1e-10); // avgGain 1.3827, avgLoss 0.5473 → RS 2.5263
+  assert.deepEqual([...rsi(storeOf(CLOSES))].every(Number.isNaN), true, 'default period 14 > 7 changes available');
+});
+
+test('RSI: steady rise → 100, steady fall → 0, flat → 50; always within 0…100', () => {
+  const up = rsi(storeOf(Array.from({ length: 100 }, (_, i) => 100 + i)), 14);
+  const down = rsi(storeOf(Array.from({ length: 100 }, (_, i) => 500 - i)), 14);
+  const flat = rsi(storeOf(new Array(100).fill(48_000.5)), 14);
+  for (let i = 14; i < 100; i++) {
+    assert.equal(up[i], 100);
+    assert.equal(down[i], 0);
+    assert.equal(flat[i], 50);
+  }
+  for (const a of [up, down, flat]) assert.equal(nanPrefix(a), 14);
+  const walk = rsi(storeOf(randomWalk(5000)), 14);
+  for (let i = 14; i < 5000; i++) assert.ok(walk[i] >= 0 && walk[i] <= 100, `rsi[${i}] = ${walk[i]}`);
+  // a flat stretch after movement decays towards neither extreme and never produces NaN
+  const mixed = rsi(storeOf([...Array.from({ length: 30 }, (_, i) => 100 + i), ...new Array(300).fill(129)]), 14);
+  noNaNAfter(mixed, 14);
+  assert.equal(mixed[329], 100, 'no losses ever happened: still 100');
+});
+
+test('RSI matches the naive definition on 10k bars; period handling; out reuse', () => {
+  const closes = randomWalk(10_000);
+  const s = storeOf(closes);
+  for (const p of [2, 14, 50]) {
+    const fast = rsi(s, p);
+    let g = 0, l = 0;
+    for (let i = 1; i <= p; i++) { const d = closes[i] - closes[i - 1]; if (d > 0) g += d; else l -= d; }
+    g /= p; l /= p;
+    for (let i = p; i < closes.length; i++) {
+      if (i > p) { const d = closes[i] - closes[i - 1]; g = (g * (p - 1) + Math.max(d, 0)) / p; l = (l * (p - 1) + Math.max(-d, 0)) / p; }
+      const want = l === 0 ? (g === 0 ? 50 : 100) : 100 - 100 / (1 + g / l);
+      assert.ok(Math.abs(fast[i] - want) < 1e-9, `period ${p} at ${i}: ${fast[i]} vs ${want}`);
+    }
+    assert.equal(nanPrefix(fast), p);
+  }
+  assert.deepEqual([...rsi(s, 14.4)], [...rsi(s, 14)]);
+  assert.deepEqual([...rsi(s)], [...rsi(s, 14)], 'default period is 14');
+  assert.equal(nanPrefix(rsi(storeOf(CLOSES), 7)), 7, 'exactly one value when size = period + 1');
+  assert.ok(Number.isFinite(rsi(storeOf(CLOSES), 7)[7]));
+  assert.equal(nanPrefix(rsi(storeOf(CLOSES), 8)), 8, 'period >= size → all NaN');
+  assert.equal(rsi(new BarStore(), 14).length, 0);
+  assert.ok(Number.isNaN(rsi(storeOf([5]), 1)[0]));
+  near(rsi(storeOf([5, 6]), 1)[1], 100);
+  const buf = new Float64Array(10_000).fill(7);
+  assert.equal(rsi(s, 14, buf), buf);
+  assert.ok(Number.isNaN(buf[13]) && Number.isFinite(buf[14]));
+  const longer = new Float64Array(20_000);
+  assert.equal(rsi(s, 14, longer).buffer, longer.buffer);
+  assert.equal(rsi(s, 14, longer).length, 10_000);
+});
+
+// ---------------------------------------------------------------------------------------------- MACD
+
+test('MACD: hand calculation — macd = EMA(fast) − EMA(slow), signal = EMA of macd seeded with its SMA', () => {
+  const s = storeOf(CLOSES);
+  const r = macd(s, 2, 4, 3);
+  for (const a of [r.macd, r.signal, r.histogram]) assert.equal(a.length, 8);
+  assert.equal(nanPrefix(r.macd), 3, 'macd starts with the slow average: index slow − 1');
+  assert.equal(nanPrefix(r.signal), 5, 'signal needs `signalPeriod` macd values: index slow − 1 + signal − 1');
+  assert.equal(nanPrefix(r.histogram), 5);
+  const fast = ema(s, 2), slow = ema(s, 4);
+  for (let i = 3; i < 8; i++) near(r.macd[i], fast[i] - slow[i], 1e-12, `macd[${i}]`);
+  // by hand: EMA2 (k = 2/3) seeded with (10+11)/2 = 10.5; EMA4 (k = 0.4) seeded with 11.5 at index 3
+  let f = 10.5; for (const c of [13, 12]) f += (c - f) * (2 / 3); // index 3
+  near(r.macd[3], f - 11.5, 1e-12);
+  // signal: SMA of macd[3..5] at index 5, then k = 0.5
+  const seed = (r.macd[3] + r.macd[4] + r.macd[5]) / 3;
+  near(r.signal[5], seed, 1e-12);
+  near(r.signal[6], seed + (r.macd[6] - seed) * 0.5, 1e-12);
+  near(r.signal[7], r.signal[6] + (r.macd[7] - r.signal[6]) * 0.5, 1e-12);
+  for (let i = 5; i < 8; i++) near(r.histogram[i], r.macd[i] - r.signal[i], 1e-12, `histogram[${i}]`);
+});
+
+test('MACD: matches a naive composition of ema() on 10k bars; defaults are 12 / 26 / 9', () => {
+  const closes = randomWalk(10_000);
+  const s = storeOf(closes);
+  const r = macd(s);
+  const same = macd(s, 12, 26, 9);
+  assert.deepEqual([...r.macd.slice(25, 60)], [...same.macd.slice(25, 60)]);
+  assert.equal(nanPrefix(r.macd), 25);
+  assert.equal(nanPrefix(r.signal), 33);
+  assert.equal(nanPrefix(r.histogram), 33);
+  const fast = ema(s, 12), slow = ema(s, 26);
+  let signal = 0;
+  for (let i = 25; i < closes.length; i++) {
+    const m = fast[i] - slow[i];
+    assert.ok(Math.abs(r.macd[i] - m) < 1e-9, `macd at ${i}`);
+    if (i < 33) signal += m;
+    else {
+      signal = i === 33 ? (signal + m) / 9 : signal + (m - signal) * 0.2;
+      assert.ok(Math.abs(r.signal[i] - signal) < 1e-9, `signal at ${i}`);
+      assert.ok(Math.abs(r.histogram[i] - (m - signal)) < 1e-9, `histogram at ${i}`);
+    }
+  }
+  noNaNAfter(r.macd, 25); noNaNAfter(r.signal, 33); noNaNAfter(r.histogram, 33);
+});
+
+test('MACD: flat series → all zeros; trends give the expected sign; swapped and equal periods; short series', () => {
+  const flat = macd(storeOf(new Array(200).fill(123.45)));
+  for (let i = 33; i < 200; i++) { near(flat.macd[i], 0, 1e-12); near(flat.signal[i], 0, 1e-12); near(flat.histogram[i], 0, 1e-12); }
+  const up = macd(storeOf(Array.from({ length: 200 }, (_, i) => 100 + i)));
+  const down = macd(storeOf(Array.from({ length: 200 }, (_, i) => 500 - i)));
+  assert.ok(up.macd[199] > 0 && down.macd[199] < 0, 'fast average is above the slow one in an uptrend');
+  near(up.macd[199], 7, 1e-6); // a steady +1/bar slope: the averages lag by (p − 1)/2 → (25 − 11)/2 = 7
+  near(up.histogram[199], 0, 1e-6);
+
+  const s = storeOf(randomWalk(500));
+  assert.deepEqual([...macd(s, 26, 12, 9).macd.slice(25)], [...macd(s, 12, 26, 9).macd.slice(25)], 'fast > slow → swapped, sign convention kept');
+  const equal = macd(s, 10, 10, 3);
+  for (let i = 9; i < 500; i++) assert.equal(equal.macd[i], 0);
+  assert.equal(nanPrefix(equal.macd), 9);
+  assert.deepEqual([...macd(s, 12.4, 25.6, 9.2).macd.slice(25, 40)], [...macd(s, 12, 26, 9).macd.slice(25, 40)], 'periods are rounded');
+
+  const short = macd(storeOf(CLOSES)); // 8 bars, slow 26
+  for (const a of [short.macd, short.signal, short.histogram]) { assert.equal(a.length, 8); assert.equal(nanPrefix(a), 8); }
+  const partial = macd(storeOf(randomWalk(30))); // macd exists from 25, signal would start at 33
+  assert.equal(nanPrefix(partial.macd), 25);
+  assert.equal(nanPrefix(partial.signal), 30);
+  assert.equal(nanPrefix(partial.histogram), 30);
+  const empty = macd(new BarStore());
+  assert.deepEqual([empty.macd.length, empty.signal.length, empty.histogram.length], [0, 0, 0]);
+});
+
+test('MACD: `out` is reused; stale values never leak into the NaN prefixes', () => {
+  const s = storeOf(randomWalk(300));
+  const out = { macd: new Float64Array(300).fill(9), signal: new Float64Array(300).fill(9), histogram: new Float64Array(300).fill(9) };
+  const r = macd(s, 12, 26, 9, out);
+  assert.equal(r, out);
+  assert.equal(nanPrefix(out.macd), 25);
+  assert.equal(nanPrefix(out.signal), 33);
+  assert.equal(nanPrefix(out.histogram), 33);
+  assert.deepEqual([...out.macd.slice(25)], [...macd(s).macd.slice(25)]);
+  // a shorter series into the same (now longer) buffers: views over the same memory, correct prefixes
+  const small = storeOf(randomWalk(40));
+  const again = macd(small, 12, 26, 9, out);
+  assert.equal(again.macd.length, 40);
+  assert.equal(again.macd.buffer, out.macd.buffer);
+  assert.equal(nanPrefix(again.signal), 33);
+  assert.equal(nanPrefix(macd(storeOf(randomWalk(20)), 12, 26, 9, out).macd), 20, 'too short: everything NaN, including what the buffer held before');
+});
+
+test('RSI and MACD on 1M bars: time and sanity', () => {
+  const n = 1_000_000;
+  const s = storeOf(randomWalk(n));
+  const outR = new Float64Array(n);
+  const outM = { macd: new Float64Array(n), signal: new Float64Array(n), histogram: new Float64Array(n) };
+  rsi(s, 14, outR); macd(s, 12, 26, 9, outM);
+  let t = performance.now(); rsi(s, 14, outR); const tr = performance.now() - t;
+  t = performance.now(); macd(s, 12, 26, 9, outM); const tm = performance.now() - t;
+  console.log(`1M bars: rsi ${tr.toFixed(1)} ms, macd ${tm.toFixed(1)} ms`);
+  assert.ok(tr < 250 && tm < 250, `rsi ${tr.toFixed(0)} ms, macd ${tm.toFixed(0)} ms (soft target 50 ms)`);
+  assert.ok(outR[n - 1] > 0 && outR[n - 1] < 100);
+  assert.ok(Number.isFinite(outM.histogram[n - 1]));
+  near(outM.histogram[n - 1], outM.macd[n - 1] - outM.signal[n - 1], 1e-12);
 });
