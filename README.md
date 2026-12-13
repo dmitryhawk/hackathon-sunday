@@ -1,16 +1,16 @@
 # Pulse Chart
 
-A real-time candlestick charting library written from scratch for the Twelve Data hackathon.
+A real-time price charting library (candles, line or area) written from scratch for the Twelve Data hackathon.
 No charting library, no framework: a DOM-free core, a Canvas renderer, a thin browser host.
 
 ![Chart rendered in Node without a browser](docs/snapshot.svg)
 
 *This image was produced by `npm run snapshot`: the DOM-free core builds a scene and a second, string-only renderer ([`src/render/svg-renderer.ts`](src/render/svg-renderer.ts)) turns it into SVG — no browser, no canvas. Data is synthetic.*
 
-- **Zero runtime dependencies** in `src/`. The library is one file: 54 kB minified, 19 kB gzipped (`dist/pulse-chart.min.js`).
+- **Zero runtime dependencies** in `src/`. The library is one file: 58 kB minified, 20 kB gzipped (`dist/pulse-chart.min.js`).
 - **Core without a browser.** `src/core` is type-checked without the DOM lib (`tsconfig.core.json`): using `document` there is a compile error.
 - **Live data done carefully.** History + ticks, duplicates, out-of-order and late ticks, holes, reconnects — each has one written rule and a test.
-- Why things are the way they are: [DECISIONS.md](DECISIONS.md). What the data vendor really sends: [docs/twelvedata-api.md](docs/twelvedata-api.md).
+- Why things are the way they are: [DECISIONS.md](DECISIONS.md). How it compares with six charting libraries and with TradingView, checked against primary sources with a protocol fixed in advance — including the claims of ours it refuted: [docs/research.md](docs/research.md). What the data vendor really sends: [docs/twelvedata-api.md](docs/twelvedata-api.md).
 
 ## Layers
 
@@ -20,10 +20,10 @@ No charting library, no framework: a DOM-free core, a Canvas renderer, a thin br
  src/core   ChartModel ─ BarStore ─ scales ─ replay ─ profile      no DOM, no timers, no network
                 │  builds
                 ▼
-            Scene = [ rects | lines | text | clip | unclip ]       plain data, CSS pixels
+            Scene = [ rects | lines | text | polygon | clip | unclip ]       plain data, CSS pixels
                 │  executed by
                 ▼
- src/render CanvasRenderer (121 lines)                             the only file a port must rewrite
+ src/render CanvasRenderer (131 lines)                             the only file a port must rewrite
                 ▲
  src/host   createChart(): pointer / wheel / keyboard / resize, on-demand frames, destroy()
 ```
@@ -81,6 +81,7 @@ One line per feature: what it is and which pain it removes. The reasoning, limit
 | **Heat layer** (`setHeat` / `addHeat`) | Any `(time, price, value, side)` points binned on the candles' own scales. The demo feeds it real liquidation events and names the source. | "Bring your own data" without an indicator scripting language. |
 | **Export and `describe()`** | Bars with derived columns as CSV/JSON for the visible range or everything; a compact JSON summary for an AI assistant or a log. | "Let me choose what to dump and analyse it in Excel / with AI" — in TradingView chart data export starts at the Plus plan. |
 | **Honest data states** | Missing intervals are marked with a count — muted "pending" for the few bars the vendor's history has not published yet, warning-coloured "missing" for real holes; bars built from ticks are flagged "live candle" until history confirms them; the demo shows feed state, the reason and the age of the last tick. | A chart that silently closes holes or hides a stale feed leads to wrong conclusions. |
+| **Series types and markers** (`setSeriesType`, `setMarkers`) | The main series as candles, a line or an area; bars carry markers — arrows, circles, squares, above / below / at a price, with a label and a hover text. | Added because of the research, not before it: the brief says "setting series", and in the sample of most-upvoted issues the closest peer's users ask for series markers more than for anything except panes (`docs/research.md` §5.3). |
 | **Manual price scale** | Drag the price axis (mouse, pen or finger) or wheel over it; AUTO badge to go back. Auto-fit is the default. | Auto-scale that cannot be overridden hides context; a manual scale that cannot be reset hides the current price. |
 
 ## Integration in 20 lines
@@ -130,6 +131,8 @@ The chart follows its container through a `ResizeObserver`; there is nothing to 
 | `resize(width?, height?)` | Explicit size, or re-measure the container. |
 | `scrollToLive()` / `resetView()` / `fitContent()` | Jump to the newest bar / default zoom / show everything. |
 | `setTheme(partial)` / `setTitle(text)` | Colours (`DARK_THEME`, `LIGHT_THEME` are exported) and the legend title. |
+| `setSeriesType('candles' \| 'line' \| 'area')` | How the main series is drawn. Same data, same viewport, same layers; also the `seriesType` option. |
+| `setMarkers(list \| null)` / `addMarkers(list)` | Marks attached to bars by time: `{ time, position: 'above' \| 'below' \| 'price', price?, shape: 'arrowUp' \| 'arrowDown' \| 'circle' \| 'square', color?, text?, tooltip?, id? }`. Several on one bar stack; an existing `id` is replaced; the tooltip shows under the crosshair; hidden while in replay's future. |
 | `setProfile(enabled)` | Time-at-price profile of the visible range: point of control and value area. |
 | `setHeat(points \| null, { label?, unit? })` / `addHeat(points)` | Layer of your own `(time, price, value)` points — liquidations, fills, signals. |
 | `setMeasureMode(enabled)` / `getMeasurements()` / `clearMeasurements()` | Pinned measurements (Δ price, Δ %, bars, time) anchored to time and price. Shift+drag measures at any time; double-click removes one. |
@@ -219,9 +222,9 @@ One vendor fact shaped these rules: Twelve Data's tick timestamps are rounded to
 
 | Part | Port effort | Why |
 |---|---|---|
-| `src/core/` (≈3,000 lines) | Transliterate to Dart 1:1. | Plain data and pure functions; no DOM, timers or network. The store is typed-array columns → `Float64List`. |
-| Scene | Nothing to port — it is the contract. | A flat list of five commands in CSS pixels (below). |
-| `src/render/canvas-renderer.ts` (121 lines) | Rewrite as a `CustomPainter`. | One `switch` over the five commands: `drawRect`, `drawLine`, `TextPainter`, `clipRect`, `restore`. |
+| `src/core/` (≈3,200 lines) | Transliterate to Dart 1:1. | Plain data and pure functions; no DOM, timers or network. The store is typed-array columns → `Float64List`. |
+| Scene | Nothing to port — it is the contract. | A flat list of six commands in CSS pixels (below). |
+| `src/render/canvas-renderer.ts` (131 lines) | Rewrite as a `CustomPainter`. | One `switch` over the six commands: `drawRect`, `drawLine`, `TextPainter`, `drawPath`, `clipRect`, `restore`. |
 | `src/host/chart.ts` | Rewrite with `GestureDetector` / `Listener`. | It only translates gestures into model intents (`panBy`, `zoomAt`, `setCrosshair`) and schedules a repaint when the model is dirty. |
 
 ```ts
@@ -229,6 +232,7 @@ type Command =
   | { type: 'rects'; color; data: Float32Array /* x, y, w, h per rect */; count }
   | { type: 'lines'; color; width; dash; data: Float32Array /* x1, y1, x2, y2 per segment */; count }
   | { type: 'text'; text; x; y; color; size; bold; align; baseline; background; padX; padY }
+  | { type: 'polygon'; color; points: Float32Array /* x, y per vertex */; count }
   | { type: 'clip'; x; y; w; h }
   | { type: 'unclip' };
 interface Scene { width: number; height: number; commands: Command[] }
@@ -258,6 +262,6 @@ src/feed/      types (contract), proxy, mock, chaos, random
 server/        index (HTTP + WS relay), twelvedata (vendor adapter), liquidations (OKX)
 demo/          index.html + main.ts, harness.html + harness.ts
 examples/      vanilla.html, embedded.html
-tests/         core/, feed/, host/, render/ — 184 tests, node --test
+tests/         core/, feed/, host/, render/ — 201 tests, node --test
 docs/          twelvedata-api.md, liquidations.md   (in Russian: working notes of what was verified live)
 ```

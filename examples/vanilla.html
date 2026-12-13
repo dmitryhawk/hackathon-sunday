@@ -17,6 +17,7 @@
 <body>
   <header>
     <span id="note">Plain &lt;script&gt; tag, synthetic data, nothing else.</span>
+    <button id="type" type="button" title="Candles, line or area: same data, same view">Candles</button>
     <button id="create" type="button">Create</button>
     <button id="destroy" type="button">Destroy</button>
   </header>
@@ -26,6 +27,7 @@
   <script src="../dist/pulse-chart.iife.js"></script>
   <script>
     var chart = null, timer = null, price = 100;
+    var TYPES = ['candles', 'line', 'area'], type = 0;
 
     function makeBars(count) {
       var bars = [], now = Math.floor(Date.now() / 60000) * 60;   // open time of the current minute, UTC seconds
@@ -41,7 +43,15 @@
     function create() {
       if (chart) return;
       chart = PulseChart.createChart(document.getElementById('chart'), { timeframe: '1m', title: 'DEMO' });
-      chart.setData(makeBars(500));                               // history
+      var bars = makeBars(500);
+      chart.setData(bars);                                        // history
+      chart.setSeriesType(TYPES[type]);
+      var low = bars[420], high = bars[470];                      // markers are anchored to a time, not to pixels
+      chart.setMarkers([
+        { time: low.time, position: 'below', shape: 'arrowUp', text: 'Buy', tooltip: 'Bought at ' + low.close.toFixed(2) },
+        { time: high.time, position: 'above', shape: 'arrowDown', text: 'Sell', tooltip: 'Sold at ' + high.close.toFixed(2) },
+        { time: bars[440].time, position: 'price', price: bars[440].close, shape: 'circle', tooltip: 'A note at an exact price' }
+      ]);
       timer = setInterval(function () {                           // live: raw ticks, the chart builds the candles
         price += (Math.random() - 0.5) * 0.6;
         chart.pushTick({ time: Date.now() / 1000, price: price });
@@ -57,11 +67,19 @@
       sync();
     }
 
+    function nextType() {
+      type = (type + 1) % TYPES.length;
+      if (chart) chart.setSeriesType(TYPES[type]);                // data, viewport and markers stay as they are
+      sync();
+    }
+
     function sync() {
+      document.getElementById('type').textContent = TYPES[type].charAt(0).toUpperCase() + TYPES[type].slice(1);
       document.getElementById('create').disabled = !!chart;
       document.getElementById('destroy').disabled = !chart;
     }
 
+    document.getElementById('type').addEventListener('click', nextType);
     document.getElementById('create').addEventListener('click', create);
     document.getElementById('destroy').addEventListener('click', destroy);
     if (new URLSearchParams(location.search).has('embed')) document.querySelector('header').style.display = 'none';
