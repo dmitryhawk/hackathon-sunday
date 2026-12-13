@@ -1,0 +1,6 @@
+{
+  "//": "The core is compiled WITHOUT the DOM lib: any use of window/document/canvas in src/core is a type error. This is how layer separation is enforced, not just promised.",
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "lib": ["ES2022"] },
+  "include": ["src/core"]
+}
