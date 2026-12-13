@@ -17,13 +17,27 @@ What we built, what we rejected, and why. Written as we went, not after the fact
 | All DOM listeners share one `AbortController` | `destroy()` cannot miss a listener by construction. | Manual `removeEventListener` bookkeeping. |
 | Chart knows nothing about data vendors; `Feed` is a separate contract | Twelve Data today, anything tomorrow; the test harness plugs a mock feed into the same API. | `chart.connect(apiKey)`. |
 | API key stays on a tiny proxy server | A key in browser code is public no matter how it is obfuscated — we do not pretend otherwise. The proxy also shares one upstream WebSocket (the vendor allows 3 per key). | Calling Twelve Data from the browser (CORS allows it; the key would leak). |
-| TypeScript + esbuild only, zero runtime dependencies in `src/` | "Lean" is checkable: 2 dev dependencies, ~26 kB minified. | Vite/webpack toolchains, any UI framework. |
+| TypeScript + esbuild only, zero runtime dependencies in `src/` | "Lean" is checkable: dev dependencies only (esbuild, typescript, type packages); `npm run build` prints the bundle size. | Vite/webpack toolchains, any UI framework. |
 
 ## Data facts that shaped the code (verified live, see `docs/`)
 
 - Twelve Data's WebSocket sends **price ticks, not candles**, and no volume for crypto → candles are built in the core; no volume pane.
 - Tick timestamps are **rounded to the minute** and switch to the new minute up to ~16 s late → "same time" cannot mean "duplicate"; only same time **and** price is a no-op.
 - History lags ~2 closed bars behind the stream → merging history with ticks is the normal path, not an edge case. The demo re-syncs the tail every minute; history is authoritative over tick-built bars.
+
+## Measured, not assumed (`npm run bench`, Node 24, Apple Silicon)
+
+| | 100k bars | 1M bars |
+|---|---|---|
+| load + sort (`setAll`) | 2.4 ms | 39 ms |
+| store memory | 4.7 MB | 47 MB |
+| live tick (`applyTick`) | 34 ns | 240 ns |
+| late tick into an old bar | 126 ns | 165 ns |
+| insert in the middle (worst case) | 39 µs | 390 µs |
+
+Building a frame of the main scene with a 1M-bar store: 0.03 ms for 500 visible bars, 0.08 ms for 5,000. Frame cost depends on **visible** bars, not on how much history is loaded; the core uses under 1% of a 16.7 ms frame. Canvas `fillRect` time is not in these numbers (no canvas in Node).
+
+A second renderer exists to keep us honest about portability: `renderSceneToSVG` turns the same scene into an SVG string with no DOM. `docs/snapshot.svg` is drawn by `npm run snapshot` in plain Node.
 
 ## Features
 

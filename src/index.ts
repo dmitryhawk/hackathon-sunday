@@ -29,6 +29,9 @@ export { TIMEFRAMES, timeframeSeconds, alignToTimeframe } from './core/types.ts'
 
 // Rendering backend (swap this to port the chart to another platform).
 export { CanvasRenderer } from './render/canvas-renderer.ts';
+// Headless renderer: the same scene as an SVG string, no DOM needed (snapshots, reports, tests).
+export { renderSceneToSVG } from './render/svg-renderer.ts';
+export type { SvgRenderOptions } from './render/svg-renderer.ts';
 
 // Feed contract (data adapters live outside the chart).
 export type { Feed, FeedHandlers, FeedStatus, FeedState, HistoryRequest } from './feed/types.ts';

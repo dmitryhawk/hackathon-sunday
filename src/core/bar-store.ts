@@ -180,7 +180,12 @@ export class BarStore {
 
     const i = this.lowerBound(bar.time);
     if (this.t[i] === bar.time) {
-      if (this.sameAt(i, bar, source)) return 'ignored'; // exact duplicate: nothing to redraw
+      if (this.sameAt(i, bar)) {
+        // Exact duplicate: nothing to redraw. Provenance may only be upgraded — an identical bar
+        // rebuilt from ticks must not demote a bar already confirmed by history.
+        if (source !== 'live') this.s[i] = SOURCE_CODE[source];
+        return 'ignored';
+      }
       this.write(i, bar, source);
       if (i === last) this.lastTickTime = -Infinity; // an authoritative bar resets tick ordering for it
       this.version++;
@@ -288,14 +293,13 @@ export class BarStore {
     this.s[i] = SOURCE_CODE[source];
   }
 
-  private sameAt(i: number, bar: Bar, source: BarSource): boolean {
+  private sameAt(i: number, bar: Bar): boolean {
     return (
       this.o[i] === bar.open &&
       this.h[i] === Math.max(bar.high, bar.open, bar.close) &&
       this.l[i] === Math.min(bar.low, bar.open, bar.close) &&
       this.c[i] === bar.close &&
-      this.v[i] === (bar.volume !== undefined && Number.isFinite(bar.volume) ? bar.volume : 0) &&
-      this.s[i] === SOURCE_CODE[source]
+      this.v[i] === (bar.volume !== undefined && Number.isFinite(bar.volume) ? bar.volume : 0)
     );
   }
 

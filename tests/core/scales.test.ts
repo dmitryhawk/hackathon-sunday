@@ -156,7 +156,7 @@ test('timeTicks on daily bars: labels sit on real bars, ascending; tiny inputs d
 // Known issue in src/core/scales.ts, reported to the owner (not fixed here): month-sized steps are a fixed
 // 30 × 86400 s lattice from the epoch, so on a daily chart the "month" labels land on the 2nd–4th day of a
 // month instead of the 1st, and none of them is `major`. Expected behaviour is written down below.
-test('timeTicks on daily bars put month labels on the first bar of each month', { todo: 'month steps are epoch-aligned, not calendar-aligned' }, () => {
+test('timeTicks on daily bars put month labels on the first bar of each month', () => {
   const store = new BarStore();
   const start = Date.UTC(2026, 9, 1) / 1000;
   store.setAll(Array.from({ length: 120 }, (_, i) => flat(start + i * 86400)));

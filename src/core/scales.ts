@@ -163,9 +163,9 @@ export function timeTicks(
   for (let i = start; i <= range.to; i++) {
     const t = store.time(i) + off;
     const p = store.time(i - 1) + off;
-    if (Math.floor(t / step) === Math.floor(p / step)) continue;
+    if (bucket(t, step) === bucket(p, step)) continue;
     const newDay = Math.floor(t / 86400) !== Math.floor(p / 86400);
-    const major = step < 86400 ? newDay : isNewMonth(t, p);
+    const major = step < 86400 ? newDay : step < 30 * 86400 ? isNewMonth(t, p) : bucket(t, 365 * 86400) !== bucket(p, 365 * 86400);
     const x = indexToX(vp, plotWidth, i);
     if (x - lastX < minGapPx * 0.7) {
       // Too close to the previous label (happens around gaps): a major boundary wins the slot.
@@ -177,6 +177,18 @@ export function timeTicks(
     lastX = x;
   }
   return ticks;
+}
+
+/**
+ * Which label slot a time falls into. Below a month the grid is uniform; months, quarters and years
+ * follow the CALENDAR (a fixed 30-day grid would drift off the 1st of the month).
+ * monthIndex() counts from March, +2 re-bases it to January so quarters and years split correctly.
+ */
+function bucket(s: number, step: number): number {
+  if (step >= 365 * 86400) return Math.floor((monthIndex(s) + 2) / 12);
+  if (step >= 90 * 86400) return Math.floor((monthIndex(s) + 2) / 3);
+  if (step >= 30 * 86400) return monthIndex(s);
+  return Math.floor(s / step);
 }
 
 function isNewMonth(t: number, p: number): boolean {
