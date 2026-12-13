@@ -357,3 +357,33 @@ test('dispose clears panes; a scene with panes renders to well-formed SVG', () =
   assert.deepEqual(m.layout().panes, []);
   assert.equal(m.layout().chartBottom, m.layout().plotHeight);
 });
+
+test('a pane that does not fit is not dropped silently: the chart says how many are hidden', () => {
+  const notice = (m: ChartModel) => texts(frame(m)).map((t) => t.text).find((t) => t.includes('hidden'));
+  const m = mount(300, 1000, 900);
+  m.setIndicators([{ type: 'rsi' }, { type: 'macd' }, { type: 'rsi', period: 7 }]);
+  assert.equal(m.layout().panes.length, 3);
+  assert.equal(notice(m), undefined, 'everything fits: no notice');
+
+  m.setSize(1000, 330, 1); // room for two
+  assert.equal(m.layout().panes.length, 2);
+  assert.equal(notice(m), '1 indicator pane hidden — not enough height');
+  m.setSize(1000, 250, 1); // room for one
+  assert.equal(notice(m), '2 indicator panes hidden — not enough height');
+  m.setSize(1000, 180, 1); // room for none
+  assert.equal(m.layout().panes.length, 0);
+  assert.equal(notice(m), '3 indicator panes hidden — not enough height');
+  const at = texts(frame(m)).find((t) => t.text.includes('hidden'))!;
+  assert.ok(at.y > 0 && at.y < m.layout().plotHeight && at.x < m.layout().plotWidth, 'the notice is inside the price plot');
+
+  m.setSize(1000, 900, 1);
+  assert.equal(notice(m), undefined, 'the notice goes away when the panes are back');
+  m.setIndicators([{ type: 'ema', period: 20 }]);
+  m.setSize(1000, 180, 1);
+  assert.equal(notice(m), undefined, 'overlays on the price never trigger it');
+  // more than three pane indicators: the cap of three is a documented limit, the notice counts only what height took away
+  m.setSize(1000, 900, 1);
+  m.setIndicators([{ type: 'rsi' }, { type: 'macd' }, { type: 'rsi', period: 7 }, { type: 'macd', fast: 5, slow: 10 }]);
+  assert.equal(m.layout().panes.length, 3);
+  assert.equal(notice(m), undefined);
+});
