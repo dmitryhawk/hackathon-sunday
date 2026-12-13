@@ -212,7 +212,7 @@ test('touch: pinch scales spacing with the finger distance and keeps the bar und
 // zoomAt(NEW centre) and then panBy(centre delta). The zoom must be anchored at the PREVIOUS centre, otherwise
 // every event adds an error of (centre delta) × (1 − factor) pixels. With many tiny events it mostly cancels
 // (the test above), with coarse events — a slow device, a dropped frame — the chart visibly slides.
-test('touch: pinch anchoring is exact even when move events are coarse', { todo: 'pinch zoom is anchored at the new centre instead of the previous one' }, () => {
+test('touch: pinch anchoring is exact even when move events are coarse', () => {
   rig((r) => {
     r.mouseDrag(300, 200, 700, 200);
     const centreBar = r.indexAt(400);

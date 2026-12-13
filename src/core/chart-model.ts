@@ -147,6 +147,8 @@ export class ChartModel {
 
   private axisWidth = MIN_AXIS_WIDTH;
   private priceRange: PriceRange = { min: 0, max: 1 };
+  /** Set while the user has taken over the price scale; null = auto-fit to the visible bars. */
+  private manualRange: PriceRange | null = null;
   private crosshair: { x: number; y: number } | null = null;
 
   private replay: Replay | null = null;
@@ -237,6 +239,7 @@ export class ChartModel {
     if (options.timeframe) this.timeframe = options.timeframe;
     this.data.setAll(bars, 'history');
     this.axisWidth = MIN_AXIS_WIDTH;
+    this.manualRange = null; // a new symbol/timeframe has a new price level
 
     if (keep && !wasLive && centreTime !== undefined && this.data.size > 0) {
       const index = this.data.lowerBound(centreTime);
@@ -597,6 +600,48 @@ export class ChartModel {
     return this.replay ? { time: this.replay.time, done: this.replay.done } : null;
   }
 
+  // ---------------------------------------------------------- price scale
+
+  /** True when the price axis fits the visible bars automatically. */
+  get autoScale(): boolean {
+    return this.manualRange === null;
+  }
+
+  /**
+   * Stretch (factor > 1) or compress the price scale around the price at pixel `anchorY`.
+   * Switches the axis to manual: from now on it stays where the user put it.
+   */
+  scalePriceBy(factor: number, anchorY?: number): void {
+    if (!(factor > 0) || !Number.isFinite(factor) || !this.data.size) return;
+    const { plotHeight } = this.layout();
+    if (plotHeight <= 0) return;
+    const r = this.manualRange ?? this.priceRange;
+    const anchor = yToPrice(r, plotHeight, anchorY === undefined ? plotHeight / 2 : clamp(anchorY, 0, plotHeight));
+    const span = r.max - r.min;
+    // Keep the span sane: never collapse to nothing, never blow up beyond float precision.
+    const next = clamp(span * factor, Math.abs(anchor) * 1e-7 + 1e-12, Math.abs(anchor) * 1e4 + 1e6);
+    const k = next / span;
+    this.manualRange = { min: anchor - (anchor - r.min) * k, max: anchor + (r.max - anchor) * k };
+    this.invalidate();
+  }
+
+  /** Move the price scale by a pixel delta (manual mode only; in auto mode there is nothing to pan). */
+  panPriceBy(dyPixels: number): void {
+    const r = this.manualRange;
+    const { plotHeight } = this.layout();
+    if (!r || plotHeight <= 0 || !dyPixels) return;
+    const shift = (dyPixels / plotHeight) * (r.max - r.min);
+    this.manualRange = { min: r.min + shift, max: r.max + shift };
+    this.invalidate();
+  }
+
+  /** Back to auto-fit. */
+  resetPriceScale(): void {
+    if (!this.manualRange) return;
+    this.manualRange = null;
+    this.invalidate();
+  }
+
   // ----------------------------------------------------------- navigation
 
   panBy(dxPixels: number): void {
@@ -749,7 +794,7 @@ export class ChartModel {
 
     // Auto-scale: the price axis always fits exactly what is on screen.
     const raw = store.priceRange(range.from, range.to) ?? { min: 0, max: 1 };
-    this.priceRange = padRange(raw, 0.08);
+    this.priceRange = this.manualRange ?? padRange(raw, 0.08);
     const pr = this.priceRange;
     const decimals = this.decimals();
     const px = 1 / this.pixelRatio;
@@ -792,6 +837,18 @@ export class ChartModel {
     const axis = b.lines(th.axisLine, px);
     axis.push(this.snap(plotWidth), 0, this.snap(plotWidth), L.height);
     axis.push(0, this.snap(plotHeight), L.width, this.snap(plotHeight));
+
+    if (this.manualRange) {
+      // The axis is no longer fitting the data: say so, and offer the way back (the host maps a click here to reset).
+      b.text('AUTO', plotWidth + L.axisWidth / 2, plotHeight + L.axisHeight / 2, th.background, {
+        align: 'center',
+        bold: true,
+        size: 10,
+        background: th.warning,
+        padX: 6,
+        padY: 3,
+      });
+    }
 
     const labelDecimals = Math.max(Math.min(decimals, pTicks.decimals), 0);
     for (const v of pTicks.values) {
@@ -850,6 +907,9 @@ export class ChartModel {
     const downWicks = b.rects(th.down);
     const upBodies = drawBodies ? b.rects(th.up) : upWicks;
     const downBodies = drawBodies ? b.rects(th.down) : downWicks;
+    // Bars built locally from ticks are not yet confirmed by history: mark them instead of pretending.
+    const unconfirmed = drawBodies ? b.rects(th.provisional) : null;
+    const dot = Math.max(2, Math.round(2 * dpr));
 
     for (let i = range.from; i <= range.to; i++) {
       const o = store.open(i);
@@ -874,6 +934,9 @@ export class ChartModel {
           bodyDev / dpr,
           Math.max(1, Math.abs(yClose - yOpen)) / dpr,
         );
+        if (unconfirmed && store.source(i) === 'live') {
+          unconfirmed.push((centreDev - Math.floor(dot / 2)) / dpr, (yLow + dot * 2) / dpr, dot / dpr, dot / dpr);
+        }
       }
     }
   }
@@ -1086,6 +1149,9 @@ export class ChartModel {
       }
     } else {
       b.text(parts[3] + '  ' + parts[4], x, y, color);
+    }
+    if (store.source(index) === 'live' && plotWidth > 420) {
+      b.text(this.replay ? '● forming' : '● unconfirmed (built from ticks)', x, y, th.provisional, { size: 10 });
     }
     if (this.heat.length && this.heatLabel) {
       const sums = this.heatAt(index);

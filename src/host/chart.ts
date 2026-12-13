@@ -235,6 +235,14 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
   let pinnedByTap = false;
   let measureMode = false;
   let measuring = false;
+  let scalingAxis = false;
+
+  /** Which part of the chart a point is in. */
+  function zone(p: { x: number; y: number }): 'plot' | 'priceAxis' | 'corner' | 'timeAxis' {
+    const L = model.layout();
+    if (p.x > L.plotWidth) return p.y > L.plotHeight ? 'corner' : 'priceAxis';
+    return p.y > L.plotHeight ? 'timeAxis' : 'plot';
+  }
 
   function local(e: { clientX: number; clientY: number }): { x: number; y: number } {
     const rect = root.getBoundingClientRect();
@@ -250,7 +258,11 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
       pointers.set(e.pointerId, start);
       downAt = e.timeStamp;
       moved = 0;
-      if (pointers.size === 1 && (measureMode || e.shiftKey)) measuring = model.beginMeasure(start.x, start.y);
+      const at = zone(start);
+      scalingAxis = pointers.size === 1 && at === 'priceAxis';
+      if (pointers.size === 1 && at === 'plot' && (measureMode || e.shiftKey)) {
+        measuring = model.beginMeasure(start.x, start.y);
+      }
       if (pointers.size === 2) {
         const [a, b] = [...pointers.values()];
         pinchDistance = Math.hypot(a.x - b.x, a.y - b.y);
@@ -274,11 +286,21 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
         // Hover (mouse / pen without contact): crosshair only.
         if (e.pointerType !== 'touch') {
           model.setCrosshair(p);
+          const at = zone(p);
+          root.style.cursor = at === 'priceAxis' ? 'ns-resize' : at === 'corner' && !model.autoScale ? 'pointer' : 'crosshair';
           requestFrame();
         }
         return;
       }
       pointers.set(e.pointerId, p);
+      if (scalingAxis && pointers.size === 1) {
+        // Dragging the price axis stretches the scale around the grabbed price; down = wider range.
+        const dy = p.y - prev.y;
+        moved += Math.abs(dy);
+        if (dy !== 0) model.scalePriceBy(Math.exp(dy * 0.006), p.y);
+        requestFrame();
+        return;
+      }
       if (measuring && pointers.size === 1) {
         moved += Math.abs(p.x - prev.x) + Math.abs(p.y - prev.y);
         model.moveMeasure(p.x, p.y);
@@ -290,6 +312,8 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
         const dx = p.x - prev.x;
         moved += Math.abs(dx) + Math.abs(p.y - prev.y);
         if (dx !== 0) model.panBy(dx);
+        // With a manual price scale the chart is a free canvas: vertical drag moves it too.
+        if (!model.autoScale && p.y !== prev.y) model.panPriceBy(p.y - prev.y);
         if (e.pointerType === 'touch') {
           if (moved > 6 && !pinnedByTap) model.setCrosshair(null);
         } else {
@@ -301,7 +325,8 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
         const distance = Math.hypot(a.x - b.x, a.y - b.y);
         const centre = (a.x + b.x) / 2;
         if (pinchDistance > 0 && distance > 0) {
-          model.zoomAt(centre, distance / pinchDistance);
+          // Anchor on the PREVIOUS centre, then move it to the new one: the point under the fingers stays under them.
+          model.zoomAt(pinchCentre, distance / pinchDistance);
           model.panBy(centre - pinchCentre);
         }
         pinchDistance = distance;
@@ -328,6 +353,15 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
       return;
     }
     const tap = e.type === 'pointerup' && moved <= 6 && e.timeStamp - downAt < 400;
+    if (scalingAxis) {
+      scalingAxis = false;
+      return;
+    }
+    if (tap && zone(local(e)) === 'corner' && !model.autoScale) {
+      model.resetPriceScale(); // the AUTO badge
+      requestFrame();
+      return;
+    }
     // Touch: a tap pins the crosshair on a bar (there is no hover on a phone); a second tap unpins it.
     if (e.pointerType === 'touch' && tap) {
       pinnedByTap = !pinnedByTap;
@@ -364,6 +398,11 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
       const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? model.height : 1;
       const dx = e.deltaX * unit;
       const dy = e.deltaY * unit;
+      if (zone(p) === 'priceAxis') {
+        model.scalePriceBy(Math.exp(dy * 0.0018), p.y);
+        requestFrame();
+        return;
+      }
       if (e.ctrlKey || Math.abs(dy) >= Math.abs(dx)) {
         // ctrlKey = trackpad pinch. Exponential mapping keeps zoom speed uniform at any scale.
         const k = e.ctrlKey ? 0.012 : 0.0018;
@@ -381,6 +420,12 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
 'dblclick',
     (e) => {
       const p = local(e);
+      const at = zone(p);
+      if (at === 'priceAxis' || at === 'corner') {
+        model.resetPriceScale();
+        requestFrame();
+        return;
+      }
       const hit = model.measureAt(p.x, p.y);
       if (hit) {
         model.removeMeasure(hit.id);
