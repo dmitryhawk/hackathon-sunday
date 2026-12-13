@@ -8,7 +8,8 @@ import type { FeedStatus } from '../../src/feed/types.ts';
 import type { Tick } from '../../src/core/types.ts';
 
 const quiet = () => {};
-const until = async (cond: () => boolean, ms = 4000) => {
+// The limit only bounds a genuine hang; a healthy run leaves the loop within milliseconds, so it can be generous for slow machines.
+const until = async (cond: () => boolean, ms = 20000) => {
   const end = Date.now() + ms;
   while (!cond()) {
     if (Date.now() > end) throw new Error('timed out waiting for condition');

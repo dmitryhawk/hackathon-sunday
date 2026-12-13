@@ -127,10 +127,16 @@ test('server: /api/liquidations, health field and live frames through ProxyFeed'
 
     const live: LiquidationEvent[] = [];
     const stop = feed.onLiquidation('BTC/USD', (e) => live.push(e)); // no tick subscription needed
-    await new Promise((r) => setTimeout(r, 150)); // socket opens, server subscribes upstream
+    // Wait for the fact, not for a guess at how long it takes: the server lists the symbol once it has subscribed upstream.
+    for (let waited = 0; ; waited += 10) {
+      const health = await (await fetch(`${base}/api/health`)).json();
+      if (health.symbols.includes('BTC/USD')) break;
+      assert.ok(waited < 20000, 'the server never subscribed to BTC/USD');
+      await new Promise((r) => setTimeout(r, 10));
+    }
     for (let i = 0; i < 3 * 3600; i++) { clock.ms += 1000; source.pump(); }
     const expected = (await source.liquidations('BTC/USD', T0 + 3 * 3600 + 0.001)).events;
-    const end = Date.now() + 3000;
+    const end = Date.now() + 20000; // generous: a loaded machine must not fail this, and a healthy one leaves the loop at once
     while (live.length < expected.length && Date.now() < end) await new Promise((r) => setTimeout(r, 10));
     assert.ok(expected.length > 0);
     assert.deepEqual(live, expected);
