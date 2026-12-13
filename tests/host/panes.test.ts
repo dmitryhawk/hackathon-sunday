@@ -170,9 +170,7 @@ test('pane: the crosshair event reports null inside a pane and the bar again bac
 });
 
 
-// ---- open finding of review 021 (reported with a patch) -------------------------------------------------
-
-test('manual price scale: a vertical drag inside a pane does not move the PRICE scale', { todo: 'pointermove calls panPriceBy() for any one-finger drag, also when it started in a pane' }, () => {
+test('manual price scale: a vertical drag inside a pane does not move the PRICE scale', () => {
   rig((r) => {
     r.drag(r.axisX, 100, r.axisX, 140); // manual price scale
     assert.equal(r.chart.model.autoScale, false);
