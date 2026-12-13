@@ -95,9 +95,9 @@ test('mock liquidations: live events equal history, nothing after unsubscribe/de
   const feed = createMockFeed({ seed: 4, now: () => clock.ms, autoStart: false });
   const live: LiquidationEvent[] = [];
   const stop = feed.onLiquidation('BTC/USD', (e) => live.push(e));
-  for (let i = 0; i < 3600; i++) { clock.ms += 1000; feed.pump(); }
+  for (let i = 0; i < 3 * 3600; i++) { clock.ms += 1000; feed.pump(); }
   const past = (await feed.liquidations('BTC/USD', T0)).events;
-  assert.ok(live.length > 3, `live events in 1h: ${live.length}`);
+  assert.ok(live.length > 3, `live events in 3h: ${live.length}`);
   assert.deepEqual(live, past);
   stop();
   stop();
@@ -110,7 +110,7 @@ test('mock liquidations: live events equal history, nothing after unsubscribe/de
 });
 
 test('server: /api/liquidations, health field and live frames through ProxyFeed', async () => {
-  const clock = { ms: (T0 + 3600) * 1000 };
+  const clock = { ms: (T0 + 3 * 3600) * 1000 };
   const source = createMockFeed({ seed: 4, now: () => clock.ms, autoStart: false });
   const server = await startServer({ port: 0, log: () => {}, feed: source });
   const base = `http://localhost:${server.port}`;
@@ -128,8 +128,8 @@ test('server: /api/liquidations, health field and live frames through ProxyFeed'
     const live: LiquidationEvent[] = [];
     const stop = feed.onLiquidation('BTC/USD', (e) => live.push(e)); // no tick subscription needed
     await new Promise((r) => setTimeout(r, 150)); // socket opens, server subscribes upstream
-    for (let i = 0; i < 3600; i++) { clock.ms += 1000; source.pump(); }
-    const expected = (await source.liquidations('BTC/USD', T0 + 3600 + 0.001)).events;
+    for (let i = 0; i < 3 * 3600; i++) { clock.ms += 1000; source.pump(); }
+    const expected = (await source.liquidations('BTC/USD', T0 + 3 * 3600 + 0.001)).events;
     const end = Date.now() + 3000;
     while (live.length < expected.length && Date.now() < end) await new Promise((r) => setTimeout(r, 10));
     assert.ok(expected.length > 0);

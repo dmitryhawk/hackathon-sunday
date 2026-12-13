@@ -61,6 +61,7 @@ interface LiqSub {
 }
 
 const LIQ_LOOKBACK = 5; // a cascade needs a new low/high versus this many previous minutes
+const LIQ_BREAKOUT = 1.2; // …by this many typical one-minute moves (≈ 3 cascades per hour)
 const LIQ_DEFAULT_WINDOW = 6 * 3600; // liquidations() without `from` covers the last 6 hours
 const LIQ_MAX_WINDOW = 24 * 3600;
 
@@ -155,8 +156,8 @@ export function createMockFeed(options: MockFeedOptions = {}): MockFeed {
       if (b.low < prevLow) prevLow = b.low;
       if (b.high > prevHigh) prevHigh = b.high;
     }
-    const longs = bar.low < prevLow && bar.open - bar.low > 0.45 * typical;
-    const shorts = bar.high > prevHigh && bar.high - bar.open > 0.45 * typical;
+    const longs = bar.low < prevLow && bar.open - bar.low > LIQ_BREAKOUT * typical;
+    const shorts = bar.high > prevHigh && bar.high - bar.open > LIQ_BREAKOUT * typical;
     if (longs === shorts) return []; // neither, or a whipsaw minute we do not try to model
     const side = longs ? 'long' : 'short';
     const { jl, jh } = extremeTicks(s.id, m);

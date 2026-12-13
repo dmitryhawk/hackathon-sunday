@@ -3,6 +3,10 @@
 A real-time candlestick charting library written from scratch for the Twelve Data hackathon.
 No charting library, no framework: a DOM-free core, a Canvas renderer, a thin browser host.
 
+![Chart rendered in Node without a browser](docs/snapshot.svg)
+
+*This image was produced by `npm run snapshot`: the DOM-free core builds a scene and a second, string-only renderer ([`src/render/svg-renderer.ts`](src/render/svg-renderer.ts)) turns it into SVG — no browser, no canvas. Data is synthetic.*
+
 - **Zero runtime dependencies** in `src/`. The library is one file: 38 kB minified, 14 kB gzipped (`dist/pulse-chart.min.js`).
 - **Core without a browser.** `src/core` is type-checked without the DOM lib (`tsconfig.core.json`): using `document` there is a compile error.
 - **Live data done carefully.** History + ticks, duplicates, out-of-order and late ticks, holes, reconnects — each has one written rule and a test.
@@ -59,6 +63,8 @@ npm start                     # → http://localhost:8080
 npm run typecheck   # core without DOM, then library + demo, then server + tests
 npm test            # node --test, no browser needed
 npm run dev         # demo with rebuild on change, http://localhost:5173 (add ?api=http://localhost:8080)
+npm run snapshot    # docs/snapshot.svg, rendered headlessly
+npm run bench       # core micro-benchmarks (store with 1M bars, scene building)
 ```
 
 ## Integration in 20 lines
