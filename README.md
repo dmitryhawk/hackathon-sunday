@@ -251,6 +251,7 @@ The model exposes two scenes: the main one (grid, candles, axes, indicator panes
 - The series lives in typed arrays inside the model (`BarStore`) — not in globals, not in DOM nodes or attributes. Several charts on one page share nothing (`examples/embedded.html`).
 - Only the visible index range is turned into draw commands; batches are reused `Float32Array`s, so a frame allocates nothing per candle.
 - The store is bounded (`maxBars`, default 200,000; the oldest bars are dropped), and `destroy()` clears it.
+- **Live tail.** The vendor publishes a minute bar about 40 s after it closes and has no endpoint for the candle in progress, so the server keeps the tick stream open and aggregates the latest minutes itself; `/api/history` returns them as `live` next to the official bars (`ProxyFeed.liveTail(symbol)`). A page that has just loaded therefore shows whole recent candles, not ones that start mid-minute. A new minute opens at the previous close — measured against the vendor's own bars this matches to the cent (first-tick opens were off by $3.5 on average on BTC/USD).
 - The server compresses its responses when the client accepts gzip (2,000 bars: 166 kB → 38 kB on the wire) — on a phone that transfer is what the user waits for.
 - The Twelve Data key exists only in the server's environment (`.env`, git-ignored). It is sent upstream in headers and is never written to logs, URLs or the Docker image.
 - What this does **not** protect: everything that reaches the browser — bars, ticks, liquidation events — can be read by the user in DevTools. No client-side trick changes that, so we do not pretend to hide it. Protecting data means not sending it: the server caps history requests (5,000 bars), symbols per connection (8) and distinct upstream symbols (16).
@@ -269,6 +270,6 @@ src/feed/      types (contract), proxy, mock, chaos, random
 server/        index (HTTP + WS relay), twelvedata (vendor adapter), liquidations (OKX)
 demo/          index.html + main.ts, harness.html + harness.ts
 examples/      vanilla.html, embedded.html
-tests/         core/, feed/, host/, render/ — 272 tests, node --test
+tests/         core/, feed/, host/, render/ — 276 tests, node --test
 docs/          twelvedata-api.md, liquidations.md   (in Russian: working notes of what was verified live)
 ```
