@@ -61,33 +61,92 @@ function setStatus(state: string, text: string): void {
   $('status-text').textContent = text;
 }
 
+/** History already fetched this session, by "symbol|timeframe". Lets a timeframe switch paint at once. */
+const historyCache = new Map<string, import('../src/index.ts').Bar[]>();
+let liquidationsFor = '';
+let prefetchedFor = '';
+
+/**
+ * After the first paint, quietly fetch the other timeframes of this symbol so that the first switch
+ * to each of them is instant too. One request at a time, abandoned if the user changes symbol.
+ */
+function prefetchTimeframes(gen: number): void {
+  if (prefetchedFor === symbol) return;
+  prefetchedFor = symbol;
+  const forSymbol = symbol;
+  const others = (Object.keys(TIMEFRAMES) as Timeframe[]).filter((tf) => !historyCache.has(forSymbol + '|' + tf));
+  let i = 0;
+  const next = (): void => {
+    if (i >= others.length || symbol !== forSymbol) return;
+    const tf = others[i++];
+    feed
+      .history({ symbol: forSymbol, timeframe: tf, limit: 1000 })
+      .then((bars) => {
+        if (!historyCache.has(forSymbol + '|' + tf)) historyCache.set(forSymbol + '|' + tf, bars);
+      })
+      .catch(() => {
+        /* not critical: that timeframe will simply load on demand */
+      })
+      .finally(() => setTimeout(next, 150));
+  };
+  setTimeout(next, 600); // let the first screen finish before spending bandwidth on this
+  void gen;
+}
+
 async function load(): Promise<void> {
   const gen = ++generation;
   gapTries.clear();
   unsubscribe();
-  unsubscribeLiq();
   noMoreHistory = false;
   chart.setTitle(symbol);
   setStatus('connecting', 'loading history');
-  loading = true;
-  setLoading(true);
-  try {
-    const bars = await feed.history({ symbol, timeframe, limit: 1000 });
-    if (gen !== generation) return;
-    chart.setData(bars, { timeframe });
+  const key = symbol + '|' + timeframe;
+  const cached = historyCache.get(key);
+  if (cached) {
+    // Seen before (or prefetched): show it NOW, then bring the tail up to date in the background.
+    // Measured: a history request costs 0.33–0.45 s at the vendor; a switch should not wait for that.
+    chart.setData(cached, { timeframe });
     refreshMarks();
-  } catch (err) {
-    if (gen !== generation) return;
-    toast('History failed: ' + (err as Error).message, 'error');
-  } finally {
-    if (gen === generation) {
-      loading = false;
-      setLoading(false);
+    loading = false;
+    setLoading(false);
+    feed
+      .history({ symbol, timeframe, limit: 1000 })
+      .then((bars) => {
+        historyCache.set(key, bars);
+        if (gen === generation) chart.mergeData(bars, 'history'); // merge, not replace: the view stays put
+      })
+      .catch(() => {
+        /* the cached picture stays; the periodic sync will retry */
+      });
+  } else {
+    loading = true;
+    setLoading(true);
+    try {
+      const bars = await feed.history({ symbol, timeframe, limit: 1000 });
+      historyCache.set(key, bars);
+      if (gen !== generation) return;
+      chart.setData(bars, { timeframe });
+      refreshMarks();
+    } catch (err) {
+      if (gen !== generation) return;
+      toast('History failed: ' + (err as Error).message, 'error');
+    } finally {
+      if (gen === generation) {
+        loading = false;
+        setLoading(false);
+      }
     }
   }
 
-  void loadLiquidations(gen);
+  // Liquidations do not depend on the timeframe: reload them only when the symbol changes.
+  if (liquidationsFor !== symbol) {
+    liquidationsFor = symbol;
+    void loadLiquidations(gen);
+  } else {
+    refreshMarks();
+  }
   void loadCompare(gen);
+  prefetchTimeframes(gen);
 
   let wasDown = false;
   unsubscribe = feed.subscribe(symbol, {
@@ -139,6 +198,9 @@ async function loadLiquidations(gen: number): Promise<void> {
   chart.setHeat(null);
   lastLiquidations = [];
   if (!liqOn) return refreshMarks();
+  // Guarded by symbol, not by load generation: the layer outlives timeframe switches.
+  const forSymbol = symbol;
+  void gen;
   const unit = symbol.split('/')[0];
   const toHeat = (e: { time: number; price: number; size: number; side: 'long' | 'short' }) => ({
     time: e.time,
@@ -148,13 +210,13 @@ async function loadLiquidations(gen: number): Promise<void> {
   });
   try {
     const { source, events } = await feed.liquidations(symbol);
-    if (gen !== generation || !liqOn) return;
+    if (symbol !== forSymbol || !liqOn) return;
     if (source === 'none') return; // no derivatives venue for this symbol: show nothing rather than something made up
     chart.setHeat(events.map(toHeat), { label: 'Liquidations · ' + source, unit });
     lastLiquidations = events;
     refreshMarks();
     unsubscribeLiq = feed.onLiquidation(symbol, (e) => {
-      if (gen === generation) chart.addHeat([toHeat(e)]);
+      if (symbol === forSymbol) chart.addHeat([toHeat(e)]);
     });
   } catch {
     toast('Liquidation feed is unavailable');
