@@ -1742,11 +1742,11 @@ export class ChartModel {
     // --- axes
     this.drawPanes(b, range, L);
     // Panes that did not fit are not dropped silently: say how many are waiting for more height.
-    let wanted = 0;
-    for (const ind of this.indicators) if (ind.pane) wanted++;
-    const hidden = Math.min(wanted, MAX_PANES) - L.panes.length;
-    if (hidden > 0) {
-      b.text(hidden + (hidden === 1 ? ' indicator pane' : ' indicator panes') + ' hidden — not enough height', 8, plotHeight - 10, th.warning, { size: 10, bold: true });
+    let panesWanted = 0;
+    for (const ind of this.indicators) if (ind.pane) panesWanted++;
+    const panesHidden = Math.min(panesWanted, MAX_PANES) - L.panes.length;
+    if (panesHidden > 0) {
+      b.text(panesHidden + (panesHidden === 1 ? ' indicator pane' : ' indicator panes') + ' hidden — not enough height', 8, plotHeight - 10, th.warning, { size: 10, bold: true });
     }
     const axis = b.lines(th.axisLine, px);
     axis.push(this.snap(plotWidth), 0, this.snap(plotWidth), L.height);
