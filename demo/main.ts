@@ -687,6 +687,15 @@ $('rp-step').addEventListener('click', () => {
   chart.replay.step();
 });
 $('rp-exit').addEventListener('click', () => chart.replay.stop());
+// Collapse: tuck the transport to the left edge so it does not cover indicator panes; click again to bring it back.
+$('rp-collapse').addEventListener('click', () => {
+  const collapsed = transport.dataset.collapsed !== 'true';
+  transport.dataset.collapsed = String(collapsed);
+  const button = $('rp-collapse');
+  button.setAttribute('aria-expanded', String(!collapsed));
+  button.title = collapsed ? 'Show the replay controls' : 'Tuck the controls away to the left';
+  button.setAttribute('aria-label', collapsed ? 'Expand replay controls' : 'Collapse replay controls');
+});
 for (const speed of SPEEDS) {
   const b = document.createElement('button');
   b.textContent = speed + '×';

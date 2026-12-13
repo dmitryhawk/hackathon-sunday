@@ -89,6 +89,13 @@
     .transport .primary:hover { background: #388bfd; border-color: #388bfd; }
     .transport .clock { padding: 0 6px; color: #c9d1d9; font-variant-numeric: tabular-nums; min-width: 128px; text-align: center; }
     .transport .ghost { background: transparent; }
+    /* Collapsed: the bar slides to the left edge and keeps only play/pause and the arrow that brings it back,
+       so it stops covering indicator panes. The slide is one transition on `left`. */
+    .transport { transition: left .22s ease, transform .22s ease; }
+    .transport[data-collapsed="true"] { left: 8px; transform: none; gap: 4px; }
+    .transport[data-collapsed="true"] > :not(#rp-play):not(#rp-collapse) { display: none; }
+    .transport[data-collapsed="true"] #rp-collapse svg { transform: rotate(180deg); }
+    @media (prefers-reduced-motion: reduce) { .transport { transition: none; } }
     /* Export popover */
     .popover { box-sizing: border-box; position: absolute; top: 48px; right: 10px; width: min(380px, calc(100vw - 20px)); padding: 14px; background: #161b22; border: 1px solid #2a313c; border-radius: 12px; box-shadow: 0 16px 40px rgba(0,0,0,.55); z-index: 30; display: none; }
     .popover[data-open="true"] { display: block; animation: in .14s ease-out; }
@@ -182,6 +189,9 @@
       <span class="segmented" id="rp-speed" role="group" aria-label="Replay speed"></span>
       <span class="clock" id="rp-clock"></span>
       <button class="ghost" id="rp-exit" title="Leave replay and return to live data">Exit to live</button>
+      <button class="icon ghost" id="rp-collapse" title="Tuck the controls away to the left" aria-label="Collapse replay controls" aria-expanded="true">
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 3L4.5 7l4 4"/></svg>
+      </button>
     </div>
   </div>
   <div class="popover" id="indicators-panel" role="dialog" aria-label="Indicators" data-open="false">
