@@ -20,7 +20,7 @@ let unsubscribe = (): void => {};
 let unsubscribeLiq = (): void => {};
 let unsubscribeCompare: (() => void)[] = [];
 const compareSet = new Set<string>();
-let liqOn = params.get('liq') !== '0';
+let liqOn = params.get('liq') === '1'; // off by default, like every other layer: a clean chart first, the user opts in
 let marksOn = false;
 let lastLiquidations: { time: number; price: number; size: number; side: 'long' | 'short' }[] = [];
 let generation = 0; // guards against responses that arrive after the user switched symbol/timeframe
