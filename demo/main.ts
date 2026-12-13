@@ -107,6 +107,54 @@ function rememberTick(tick: Tick): void {
   if (recentTicks.length > 1800) recentTicks.splice(0, recentTicks.length - 1500); // ~25 minutes at 1 tick/s
 }
 
+/**
+ * The server listens to the stream all the time and keeps the last minutes as complete minute bars
+ * (true high/low since each minute began, open carried from the previous close as the vendor does).
+ * History lags the stream by a bar or two; this tail covers exactly that stretch, so a freshly opened
+ * page has no hole behind the live candle and the candle in progress is whole, not "since page load".
+ * Bars history already confirmed are never overwritten.
+ */
+function applyLiveTail(): void {
+  const source = feed as Partial<{ liveTail(symbol: string): import('../src/index.ts').Bar[] }>;
+  const tail = source.liveTail?.(symbol) ?? [];
+  if (!tail.length) return;
+  const step = TIMEFRAMES[timeframe];
+  const store = chart.model.store;
+  // minute bars → bars of the chart's timeframe
+  const grouped = new Map<number, { time: number; open: number; high: number; low: number; close: number; whole: boolean }>();
+  for (const m of tail) {
+    const t = Math.floor(m.time / step) * step;
+    const g = grouped.get(t);
+    if (!g) grouped.set(t, { time: t, open: m.open, high: m.high, low: m.low, close: m.close, whole: m.time === t });
+    else {
+      g.high = Math.max(g.high, m.high);
+      g.low = Math.min(g.low, m.low);
+      g.close = m.close;
+    }
+  }
+  const newest = Math.max(...grouped.keys());
+  for (const g of grouped.values()) {
+    const i = store.indexOf(g.time);
+    if (i < 0) {
+      // History has nothing here. A group that does not start at the bar's first minute is only part of
+      // the bar; show it only for the bar still in progress, where a partial candle is the honest state.
+      if (g.whole || g.time === newest) chart.update({ time: g.time, open: g.open, high: g.high, low: g.low, close: g.close });
+      continue;
+    }
+    const confirmed = store.source(i) !== 'live';
+    // A confirmed, closed bar is the vendor's word: leave it. The bar in progress (history gives a
+    // partial one on 1h and above) and our own tick-built bars are completed from the tail.
+    if (confirmed && (step === 60 || g.time !== newest)) continue;
+    chart.update({
+      time: g.time,
+      open: confirmed || !g.whole ? store.open(i) : g.open,
+      high: Math.max(store.high(i), g.high),
+      low: Math.min(store.low(i), g.low),
+      close: g.close,
+    });
+  }
+}
+
 /** Feed the remembered ticks to the chart. Ticks for bars history already has change nothing (see BarStore.applyTick). */
 function replayRecentTicks(): void {
   for (const tick of recentTicks) chart.pushTick(tick);
@@ -149,6 +197,7 @@ async function load(): Promise<void> {
     // Seen before (or prefetched): show it NOW, then bring the tail up to date in the background.
     // Measured: a history request costs 0.33–0.45 s at the vendor; a switch should not wait for that.
     chart.setData(cached, { timeframe });
+    applyLiveTail();
     replayRecentTicks();
     refreshMarks();
     loading = false;
@@ -157,7 +206,11 @@ async function load(): Promise<void> {
       .history({ symbol, timeframe, limit: 1000 })
       .then((bars) => {
         historyCache.set(key, bars);
-        if (gen === generation) chart.mergeData(bars, 'history'); // merge, not replace: the view stays put
+        if (gen === generation) {
+          chart.mergeData(bars, 'history'); // merge, not replace: the view stays put
+          applyLiveTail();
+          replayRecentTicks();
+        }
       })
       .catch(() => {
         /* the cached picture stays; the periodic sync will retry */
@@ -170,6 +223,7 @@ async function load(): Promise<void> {
       historyCache.set(key, bars);
       if (gen !== generation) return;
       chart.setData(bars, { timeframe });
+      applyLiveTail();
       replayRecentTicks();
       refreshMarks();
     } catch (err) {
