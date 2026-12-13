@@ -338,10 +338,12 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
   };
 
   /** Which part of the chart a point is in. */
-  function zone(p: { x: number; y: number }): 'plot' | 'priceAxis' | 'corner' | 'timeAxis' {
+  function zone(p: { x: number; y: number }): 'plot' | 'pane' | 'priceAxis' | 'paneAxis' | 'corner' | 'timeAxis' {
     const L = model.layout();
-    if (p.x > L.plotWidth) return p.y > L.plotHeight ? 'corner' : 'priceAxis';
-    return p.y > L.plotHeight ? 'timeAxis' : 'plot';
+    // Indicator panes sit between the price plot and the time axis: they pan and zoom like the plot,
+    // but drawing, measuring and price-axis scaling belong to the price plot only.
+    if (p.x > L.plotWidth) return p.y > L.chartBottom ? 'corner' : p.y > L.plotHeight ? 'paneAxis' : 'priceAxis';
+    return p.y > L.chartBottom ? 'timeAxis' : p.y > L.plotHeight ? 'pane' : 'plot';
   }
 
   function local(e: { clientX: number; clientY: number }): { x: number; y: number } {
@@ -449,7 +451,7 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
         moved += Math.abs(dx) + Math.abs(p.y - prev.y);
         if (dx !== 0) model.panBy(dx);
         // With a manual price scale the chart is a free canvas: vertical drag moves it too.
-        if (!model.autoScale && p.y !== prev.y) model.panPriceBy(p.y - prev.y);
+        if (!model.autoScale && p.y !== prev.y && zone(prev) === 'plot') model.panPriceBy(p.y - prev.y); // not from an indicator pane
         if (e.pointerType === 'touch') {
           if (moved > 6 && !pinnedByTap) model.setCrosshair(null);
         } else {

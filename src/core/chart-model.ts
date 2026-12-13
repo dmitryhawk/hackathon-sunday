@@ -13,7 +13,7 @@
 import { BarStore, findGaps } from './bar-store.ts';
 import { DEFAULT_EXPORT_FIELDS, exportRows, summarizeRange, toCSV } from './export.ts';
 import type { ExportField, ExportRow, RangeSummary } from './export.ts';
-import { bollinger, ema, sma } from './indicators.ts';
+import { bollinger, ema, macd, rsi, sma } from './indicators.ts';
 import { timeAtPrice } from './profile.ts';
 import type { HeatPoint, PriceProfile } from './profile.ts';
 import { Replay } from './replay.ts';
@@ -73,6 +73,10 @@ export interface Layout {
   plotHeight: number;
   axisWidth: number;
   axisHeight: number;
+  /** y where the time axis starts. Equals plotHeight when there are no indicator panes. */
+  chartBottom: number;
+  /** Indicator panes stacked between the price plot and the time axis (top to bottom). */
+  panes: { top: number; height: number }[];
 }
 
 export interface CrosshairInfo {
@@ -118,7 +122,10 @@ export interface MeasurementStats {
 /** A price overlay computed from closes and drawn on the main scale. */
 export type IndicatorSpec =
   | { type: 'sma' | 'ema'; period: number; color?: string }
-  | { type: 'bollinger'; period: number; multiplier?: number; color?: string };
+  | { type: 'bollinger'; period: number; multiplier?: number; color?: string }
+  // Oscillators live on their own scale, so each gets a pane under the price chart:
+  | { type: 'rsi'; period?: number; color?: string }
+  | { type: 'macd'; fast?: number; slow?: number; signal?: number; color?: string };
 
 export interface IndicatorInfo {
   label: string;
@@ -198,6 +205,9 @@ export interface ChartDescription extends RangeSummary {
 }
 
 const AXIS_HEIGHT = 26;
+const MAX_PANES = 3;
+/** The price plot never gets smaller than this because of panes. */
+const MIN_PLOT_WITH_PANES = 140;
 const MIN_AXIS_WIDTH = 56;
 
 export class ChartModel {
@@ -256,7 +266,11 @@ export class ChartModel {
     lines: Float64Array[];
     version: number;
     source: BarStore | null;
+    /** True for oscillators: drawn in a pane of their own, not over the price. */
+    pane: boolean;
   }[] = [];
+  /** Value range of each pane as drawn in the last frame (for the crosshair label). */
+  private paneRanges: PriceRange[] = [];
 
   private drawings: Drawing[] = [];
   private drawDraft: Drawing | null = null;
@@ -307,13 +321,26 @@ export class ChartModel {
   layout(): Layout {
     const axisWidth = Math.min(this.axisWidth, Math.max(0, this.width - 40));
     const axisHeight = Math.min(AXIS_HEIGHT, Math.max(0, this.height - 20));
+    const chartBottom = Math.max(0, this.height - axisHeight);
+    // Panes take a fixed share each; if that would squeeze the price plot below a usable height,
+    // show fewer panes rather than a chart nobody can read.
+    let count = 0;
+    for (const ind of this.indicators) if (ind.pane) count++;
+    count = Math.min(count, MAX_PANES);
+    const paneHeight = Math.round(clamp(chartBottom * 0.2, 56, 150));
+    while (count > 0 && chartBottom - count * paneHeight < MIN_PLOT_WITH_PANES) count--;
+    const plotHeight = chartBottom - count * paneHeight;
+    const panes: { top: number; height: number }[] = [];
+    for (let k = 0; k < count; k++) panes.push({ top: plotHeight + k * paneHeight, height: paneHeight });
     return {
       width: this.width,
       height: this.height,
       plotWidth: Math.max(0, this.width - axisWidth),
-      plotHeight: Math.max(0, this.height - axisHeight),
+      plotHeight,
       axisWidth,
       axisHeight,
+      chartBottom,
+      panes,
     };
   }
 
@@ -855,17 +882,48 @@ export class ChartModel {
   /** Replace the price overlays ([] removes them). Unknown types and bad periods are dropped. */
   setIndicators(specs: readonly IndicatorSpec[]): void {
     const list = Array.isArray(specs) ? specs : [];
+    const usable = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 1;
+    const optional = (v: unknown): boolean => v === undefined || usable(v);
+    const whole = (v: number | undefined, fallback: number): number => Math.round(v ?? fallback);
     this.indicators = list
-      .filter((s) => s && (s.type === 'sma' || s.type === 'ema' || s.type === 'bollinger') && Number.isFinite(s.period) && s.period >= 1)
+      .filter((s) => {
+        if (!s || typeof s !== 'object') return false;
+        if (s.type === 'sma' || s.type === 'ema' || s.type === 'bollinger') return usable(s.period);
+        if (s.type === 'rsi') return optional(s.period);
+        if (s.type === 'macd') return optional(s.fast) && optional(s.slow) && optional(s.signal);
+        return false;
+      })
       .slice(0, 12)
-      .map((spec, i) => ({
-        spec: { ...spec, period: Math.round(spec.period) },
-        label: (spec.type === 'bollinger' ? 'BB' : spec.type.toUpperCase()) + ' ' + Math.round(spec.period),
-        color: spec.color ?? INDICATOR_COLORS[i % INDICATOR_COLORS.length],
-        lines: [],
-        version: -1,
-        source: null,
-      }));
+      .map((spec, i) => {
+        let normal: IndicatorSpec;
+        let label: string;
+        if (spec.type === 'macd') {
+          const fast = whole(spec.fast, 12);
+          const slow = whole(spec.slow, 26);
+          const signal = whole(spec.signal, 9);
+          normal = { ...spec, fast, slow, signal };
+          label = 'MACD ' + fast + ' ' + slow + ' ' + signal;
+        } else if (spec.type === 'rsi') {
+          const period = whole(spec.period, 14);
+          normal = { ...spec, period };
+          label = 'RSI ' + period;
+        } else {
+          const period = Math.round(spec.period);
+          normal = { ...spec, period };
+          label = (spec.type === 'bollinger' ? 'BB' : spec.type.toUpperCase()) + ' ' + period;
+        }
+        return {
+          spec: normal,
+          label,
+          color: spec.color ?? INDICATOR_COLORS[i % INDICATOR_COLORS.length],
+          lines: [] as Float64Array[],
+          version: -1,
+          source: null,
+          pane: spec.type === 'rsi' || spec.type === 'macd',
+        };
+      });
+    // The price plot just changed height: keep the view attached and redraw everything.
+    this.setViewport(this.vp);
     this.invalidate();
   }
 
@@ -888,6 +946,11 @@ export class ChartModel {
       if (s.type === 'bollinger') {
         const bands = bollinger(data, s.period, s.multiplier ?? 2, ind.lines.length === 3 ? { middle: ind.lines[0], upper: ind.lines[1], lower: ind.lines[2] } : undefined);
         ind.lines = [bands.middle, bands.upper, bands.lower];
+      } else if (s.type === 'rsi') {
+        ind.lines = [rsi(data, s.period ?? 14, ind.lines[0])];
+      } else if (s.type === 'macd') {
+        const m = macd(data, s.fast ?? 12, s.slow ?? 26, s.signal ?? 9, ind.lines.length === 3 ? { macd: ind.lines[0], signal: ind.lines[1], histogram: ind.lines[2] } : undefined);
+        ind.lines = [m.macd, m.signal, m.histogram];
       } else {
         ind.lines = [s.type === 'sma' ? sma(data, s.period, ind.lines[0]) : ema(data, s.period, ind.lines[0])];
       }
@@ -901,6 +964,7 @@ export class ChartModel {
     this.computeIndicators();
     const pr = this.priceRange;
     for (const ind of this.indicators) {
+      if (ind.pane) continue; // oscillators are drawn by drawPanes()
       ind.lines.forEach((values, n) => {
         // Bollinger: a solid middle, thinner outer bands
         const line = b.lines(ind.color, n === 0 ? 1.4 : 1);
@@ -920,6 +984,112 @@ export class ChartModel {
         }
       });
     }
+  }
+
+  /** Indicators that own a pane, in pane order, limited to the panes the layout could fit. */
+  private paneIndicators(count: number): typeof this.indicators {
+    const out: typeof this.indicators = [];
+    for (const ind of this.indicators) if (ind.pane && out.length < count) out.push(ind);
+    return out;
+  }
+
+  /** Map a value to a y inside a pane (6 px of breathing room top and bottom). */
+  private paneY(pane: { top: number; height: number }, range: PriceRange, value: number): number {
+    const inner = Math.max(1, pane.height - 12);
+    return pane.top + 6 + (1 - (value - range.min) / (range.max - range.min)) * inner;
+  }
+
+  /**
+   * Indicator panes: each has its own value scale, all share the time axis and the viewport of the
+   * price plot, so a bar is at the same x everywhere. Only the visible range is scanned and drawn.
+   */
+  private drawPanes(b: SceneBuilder, range: IndexRange, L: Layout): void {
+    this.paneRanges = [];
+    if (!L.panes.length) return;
+    this.computeIndicators();
+    const th = this.theme;
+    const px = 1 / this.pixelRatio;
+    const plotWidth = L.plotWidth;
+    const list = this.paneIndicators(L.panes.length);
+    list.forEach((ind, k) => {
+      const pane = L.panes[k];
+      // --- scale: RSI is 0…100 by definition; MACD fits what is on screen and always includes zero
+      let scale: PriceRange = { min: 0, max: 100 };
+      if (ind.spec.type === 'macd') {
+        let min = 0;
+        let max = 0;
+        for (const values of ind.lines) {
+          for (let i = range.from; i <= range.to; i++) {
+            const v = values[i];
+            if (v !== v) continue;
+            if (v < min) min = v;
+            if (v > max) max = v;
+          }
+        }
+        scale = padRange({ min, max }, 0.08);
+      }
+      this.paneRanges[k] = scale;
+
+      // --- frame and guides
+      const top = this.snap(pane.top);
+      b.lines(th.axisLine, px).push(0, top, L.width, top);
+      const guides = b.lines(th.axisLine, px, 3);
+      const levels = ind.spec.type === 'rsi' ? [70, 30] : [0];
+      for (const level of levels) {
+        const y = this.snap(this.paneY(pane, scale, level));
+        guides.push(0, y, plotWidth, y);
+        b.text(String(level), plotWidth + 8, y, th.textMuted, { size: 10 });
+      }
+
+      // --- series
+      b.clip(0, pane.top, plotWidth, pane.height);
+      if (ind.spec.type === 'macd') {
+        const hist = ind.lines[2];
+        const upBars = b.rects('rgba(' + th.heatUp + ',0.55)');
+        const downBars = b.rects('rgba(' + th.heatDown + ',0.55)');
+        const zeroY = this.paneY(pane, scale, 0);
+        const w = Math.max(1, Math.floor(this.vp.spacing * 0.7));
+        for (let i = range.from; i <= range.to; i++) {
+          const v = hist[i];
+          if (v !== v) continue;
+          const y = this.paneY(pane, scale, v);
+          const x = indexToX(this.vp, plotWidth, i);
+          (v >= 0 ? upBars : downBars).push(x - w / 2, Math.min(y, zeroY), w, Math.max(1, Math.abs(y - zeroY)));
+        }
+      }
+      const lineCount = ind.spec.type === 'macd' ? 2 : 1; // macd + signal, or the RSI line
+      for (let n = 0; n < lineCount; n++) {
+        const values = ind.lines[n];
+        const line = b.lines(n === 0 ? ind.color : th.warning, 1.4);
+        let lx = NaN;
+        let ly = NaN;
+        for (let i = range.from; i <= range.to; i++) {
+          const v = values[i];
+          if (v !== v) {
+            lx = NaN;
+            continue;
+          }
+          const x = indexToX(this.vp, plotWidth, i);
+          const y = this.paneY(pane, scale, v);
+          if (lx === lx) line.push(lx, ly, x, y);
+          lx = x;
+          ly = y;
+        }
+      }
+      b.unclip();
+
+      // --- last value on the pane's axis
+      const lastValue = ind.lines[0][range.to];
+      if (lastValue === lastValue) {
+        b.text(formatIndicator(lastValue), plotWidth + 8, this.paneY(pane, scale, lastValue), '#0e1116', {
+          background: ind.color,
+          padX: 5,
+          padY: 3,
+          bold: true,
+          size: 10,
+        });
+      }
+    });
   }
 
   // ------------------------------------------------------------- drawings
@@ -997,6 +1167,7 @@ export class ChartModel {
 
   /** The drawing under a pointer position, topmost first. `slop` is the grab distance in px. */
   drawingAt(x: number, y: number, slop = 6): Drawing | null {
+    if (y < 0 || y > this.layout().plotHeight) return null; // drawings live in the price plot only
     for (let i = this.drawings.length - 1; i >= 0; i--) {
       const d = this.drawings[i];
       const g = this.drawingGeometry(d);
@@ -1136,6 +1307,7 @@ export class ChartModel {
 
   /** The pinned measurement under a pointer position, if any (topmost first). */
   measureAt(x: number, y: number): Measurement | null {
+    if (y < 0 || y > this.layout().plotHeight) return null; // measurements live in the price plot only
     for (let i = this.measures.length - 1; i >= 0; i--) {
       const g = this.measureGeometry(this.measures[i]);
       if (g && x >= Math.min(g.x1, g.x2) - 4 && x <= Math.max(g.x1, g.x2) + 4 && y >= Math.min(g.y1, g.y2) - 4 && y <= Math.max(g.y1, g.y2) + 4) {
@@ -1429,6 +1601,21 @@ export class ChartModel {
     this.overlayDirty = true;
   }
 
+  /**
+   * Where the pointer is in the chart as a whole: the snapped bar, and which pane it is in
+   * (−1 = the price plot). Null when hidden or outside the plot and panes.
+   */
+  private hoverPoint(L: Layout): { index: number; x: number; y: number; pane: number } | null {
+    const point = this.crosshair;
+    const data = this.data;
+    if (!point || !data.size) return null;
+    if (point.x < 0 || point.x > L.plotWidth || point.y < 0 || point.y > L.chartBottom) return null;
+    const index = clamp(Math.round(xToIndex(this.vp, L.plotWidth, point.x)), 0, data.size - 1);
+    let pane = -1;
+    for (let k = 0; k < L.panes.length; k++) if (point.y >= L.panes[k].top) pane = k;
+    return { index, x: indexToX(this.vp, L.plotWidth, index), y: point.y, pane };
+  }
+
   /** What is under the crosshair: snapped bar + price at the pointer. Null when hidden or off the plot. */
   crosshairInfo(): CrosshairInfo | null {
     const point = this.crosshair;
@@ -1524,7 +1711,7 @@ export class ChartModel {
     }
     for (const t of tTicks) {
       const x = this.snap(indexToX(this.vp, plotWidth, t.index));
-      if (x >= 0 && x <= plotWidth) grid.push(x, 0, x, plotHeight);
+      if (x >= 0 && x <= plotWidth) grid.push(x, 0, x, L.chartBottom); // through the indicator panes too
     }
 
     // --- candles
@@ -1553,13 +1740,14 @@ export class ChartModel {
     }
 
     // --- axes
+    this.drawPanes(b, range, L);
     const axis = b.lines(th.axisLine, px);
     axis.push(this.snap(plotWidth), 0, this.snap(plotWidth), L.height);
-    axis.push(0, this.snap(plotHeight), L.width, this.snap(plotHeight));
+    axis.push(0, this.snap(L.chartBottom), L.width, this.snap(L.chartBottom));
 
     if (this.manualRange) {
       // The axis is no longer fitting the data: say so, and offer the way back (the host maps a click here to reset).
-      b.text('AUTO', plotWidth + L.axisWidth / 2, plotHeight + L.axisHeight / 2, th.background, {
+      b.text('AUTO', plotWidth + L.axisWidth / 2, L.chartBottom + L.axisHeight / 2, th.background, {
         align: 'center',
         bold: true,
         size: 10,
@@ -1588,7 +1776,7 @@ export class ChartModel {
           : t.unit === 'day'
             ? formatDay(t.time, this.tzOffset)
             : formatMonth(t.time, this.tzOffset);
-      b.text(label, x, plotHeight + L.axisHeight / 2, t.major ? th.text : th.textMuted, {
+      b.text(label, x, L.chartBottom + L.axisHeight / 2, t.major ? th.text : th.textMuted, {
         align: 'center',
         bold: t.major,
       });
@@ -1845,25 +2033,50 @@ export class ChartModel {
       b.unclip();
     }
 
-    if (info) {
-      const x = this.snap(info.x);
-      const y = this.snap(info.y);
+    // The crosshair's vertical line and time label belong to the whole chart: price plot and panes alike.
+    const hover = this.hoverPoint(L);
+    if (hover) {
+      const x = this.snap(hover.x);
+      const y = this.snap(hover.y);
       const cross = b.lines(th.crosshair, px, 4);
-      if (x >= 0 && x <= plotWidth) cross.push(x, 0, x, plotHeight);
+      if (x >= 0 && x <= plotWidth) cross.push(x, 0, x, L.chartBottom);
       cross.push(0, y, plotWidth, y);
-      b.text(formatPrice(info.price, decimals), plotWidth + 8, y, th.labelText, {
-        background: th.labelBackground,
-        padX: 5,
-        padY: 3,
-      });
+      if (info) {
+        b.text(formatPrice(info.price, decimals), plotWidth + 8, y, th.labelText, {
+          background: th.labelBackground,
+          padX: 5,
+          padY: 3,
+        });
+      } else if (hover.pane >= 0 && this.paneRanges[hover.pane]) {
+        // inside a pane the horizontal line reads that pane's own scale
+        const pane = L.panes[hover.pane];
+        const scale = this.paneRanges[hover.pane];
+        const inner = Math.max(1, pane.height - 12);
+        const value = scale.min + (1 - (hover.y - pane.top - 6) / inner) * (scale.max - scale.min);
+        b.text(formatIndicator(value), plotWidth + 8, y, th.labelText, { background: th.labelBackground, padX: 5, padY: 3, size: 10 });
+      }
       const withClock = this.barSeconds < 86400;
       b.text(
-        formatFull(info.time, this.tzOffset, withClock),
+        formatFull(store.time(hover.index), this.tzOffset, withClock),
         clamp(x, 60, Math.max(60, plotWidth - 60)),
-        plotHeight + L.axisHeight / 2,
+        L.chartBottom + L.axisHeight / 2,
         th.labelText,
         { align: 'center', background: th.labelBackground, padX: 6, padY: 3 },
       );
+    }
+
+    // Pane titles with the values at the hovered bar (or the newest one).
+    if (L.panes.length) {
+      this.computeIndicators();
+      const at = clamp(hover ? hover.index : store.size - 1, 0, store.size - 1);
+      this.paneIndicators(L.panes.length).forEach((ind, k) => {
+        const v = (n: number): string => {
+          const value = ind.lines[n]?.[at];
+          return value === value && value !== undefined ? formatIndicator(value) : '—';
+        };
+        const text = ind.spec.type === 'macd' ? ind.label + '   ' + v(0) + '   signal ' + v(1) + '   hist ' + v(2) : ind.label + '   ' + v(0);
+        b.text(text, 8, L.panes[k].top + 12, ind.color, { size: 10, bold: true });
+      });
     }
 
     if (this.replay) {
@@ -1879,7 +2092,7 @@ export class ChartModel {
     }
 
     // Legend: the hovered bar, or the newest one when nothing is hovered.
-    const index = info ? info.index : store.size - 1;
+    const index = hover ? hover.index : store.size - 1;
     const o = store.open(index);
     const c = store.close(index);
     const prev = index > 0 ? store.close(index - 1) : o;
@@ -1916,6 +2129,7 @@ export class ChartModel {
       const row = 32 + (this.heat.length && this.heatLabel ? 16 : 0) + (this.compare.length && this.compareCount ? 16 : 0);
       let lx = 10;
       for (const ind of this.indicators) {
+        if (ind.pane) continue; // shown in its own pane's title
         const v = ind.lines[0]?.[clamp(index, 0, store.size - 1)];
         const text = ind.label + ' ' + (v === v && v !== undefined ? formatPrice(v, decimals) : '—');
         b.text(text, lx, row, ind.color, { size: 10, bold: true });
@@ -1988,6 +2202,12 @@ function formatDuration(seconds: number): string {
   if (d > 0) return d + 'd' + (h ? ' ' + h + 'h' : '');
   if (h > 0) return h + 'h' + (m ? ' ' + m + 'm' : '');
   return m + 'm';
+}
+
+/** Oscillator values have no instrument precision: two decimals, or more for very small numbers. */
+function formatIndicator(value: number): string {
+  const a = Math.abs(value);
+  return value.toFixed(a >= 100 ? 1 : a >= 1 ? 2 : a >= 0.01 ? 4 : 6);
 }
 
 function isSeriesType(t: unknown): t is SeriesType {

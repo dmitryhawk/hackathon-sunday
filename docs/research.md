@@ -138,8 +138,8 @@ Charts realtime-updates demo (moved).
 
 ¹ `dist/index.js` is an ES-module entry that imports further chunks; its 506 / 146 kB is not the whole library and is
 not compared. Our own build had no dependencies and measured 54 / 19 kB when this table was made; after indicators,
-drawing tools, markers and series types were added it is **66 / 23 kB — larger than uPlot (50 / 22 kB) on both
-measures**. The feature sets differ, so the numbers say "same order of magnitude" and nothing more.
+drawing tools, markers, series types and indicator panes were added it is **70 / 24 kB — larger than uPlot
+(50 / 22 kB) on both measures**. The feature sets differ, so the numbers say "same order of magnitude" and nothing more.
 
 Verdicts: **H8 supported** (and the documentation adds that uPlot and ECharts can switch to an ordinal axis, and that
 Highcharts Stock and amCharts are gapless by default or by a different axis class). **H9 partly refuted:** Highcharts
@@ -187,9 +187,9 @@ What the sample says, including against us:
    TradingView product behind a plan, and Highcharts Stock / amCharts ship measurement and profile. What the evidence
    does support: among the embeddable libraries we read, **none documents a replay and none documents a comparison
    base the user can choose** — every one uses the first (visible) value.
-3. **One gap closed, one left open.** Series markers were added after this research (and a line / area series
-   type, since the brief speaks of "series"). Multiple panes — the most-upvoted Lightweight Charts request in the
-   sample — were not: they touch layout, scales and hit-testing everywhere.
+3. **Both gaps the sample pointed at were then closed.** Series markers and a line / area series type came first;
+   indicator panes (RSI, MACD) — the most-upvoted Lightweight Charts request in the sample — came last, on a
+   separate branch with a merge rule fixed in advance, because they touch layout, scales and hit-testing everywhere.
 4. **Architecture choices the documentation backs up:** an ordinal time axis is what Lightweight Charts and Highcharts
    Stock use by default [fact]; an update path that accepts out-of-order bars is not the default elsewhere
    (Lightweight Charts needs `historicalUpdate`, ECharts' `appendData` does not cover candlesticks) [fact]; touch is

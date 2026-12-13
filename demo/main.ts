@@ -285,6 +285,8 @@ const INDICATORS: [string, IndicatorSpec][] = [
   ['EMA 50', { type: 'ema', period: 50 }],
   ['SMA 200', { type: 'sma', period: 200 }],
   ['Bollinger 20', { type: 'bollinger', period: 20, multiplier: 2 }],
+  ['RSI 14', { type: 'rsi', period: 14 }],
+  ['MACD 12 26 9', { type: 'macd', fast: 12, slow: 26, signal: 9 }],
 ];
 const indicatorsOn = new Set<string>();
 const indicatorsPanel = $('indicators-panel');
