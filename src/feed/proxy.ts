@@ -22,12 +22,31 @@ export interface ProxyFeedOptions {
   WebSocket?: typeof WebSocket;
 }
 
+/** One liquidation that already happened on the source exchange. `size` is in the base currency (BTC for BTC/USD). */
+export interface LiquidationEvent {
+  /** Seconds UTC, fractional. */
+  time: number;
+  price: number;
+  size: number;
+  /** Which side was liquidated: 'long' = forced sell, 'short' = forced buy. */
+  side: 'long' | 'short';
+}
+
+/** Optional capability next to `Feed`: liquidation events. Deliberately not part of the Feed contract. */
+export interface LiquidationSource {
+  /** Past events with time >= from, ascending. `source` names where they come from (show it in the UI). */
+  liquidations(symbol: string, from?: number): Promise<{ source: string; events: LiquidationEvent[] }>;
+  /** Live events. Returns an unsubscribe function that is safe to call twice. */
+  onLiquidation(symbol: string, handler: (e: LiquidationEvent) => void): () => void;
+}
+
 type ServerMessage =
   | { type: 'tick'; symbol: string; time: number; price: number }
+  | { type: 'liquidation'; symbol: string; time: number; price: number; size: number; side: 'long' | 'short' }
   | { type: 'status'; state: 'live' | 'reconnecting'; detail?: string }
   | { type: 'error'; message: string };
 
-export function createProxyFeed(options: ProxyFeedOptions = {}): Feed {
+export function createProxyFeed(options: ProxyFeedOptions = {}): Feed & LiquidationSource {
   const fetchImpl = options.fetch ?? globalThis.fetch.bind(globalThis);
   const SocketImpl = options.WebSocket ?? globalThis.WebSocket;
   const retryBaseMs = options.retryBaseMs ?? 500;
@@ -37,6 +56,10 @@ export function createProxyFeed(options: ProxyFeedOptions = {}): Feed {
   const wsUrl = base.replace(/^http/i, 'ws') + '/ws';
 
   const subs = new Map<string, Set<FeedHandlers>>();
+  const liqSubs = new Map<string, Set<(e: LiquidationEvent) => void>>();
+  /** Symbols the socket must be subscribed to: anything with a tick or a liquidation listener. */
+  const wanted = () => new Set([...subs.keys(), ...liqSubs.keys()]);
+  const isWanted = (symbol: string) => subs.has(symbol) || liqSubs.has(symbol);
   const pending = new Set<AbortController>();
   let socket: WebSocket | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -80,6 +103,9 @@ export function createProxyFeed(options: ProxyFeedOptions = {}): Feed {
     if (msg.type === 'tick') {
       const set = subs.get(msg.symbol);
       if (set) for (const h of [...set]) h.onTick({ time: msg.time, price: msg.price });
+    } else if (msg.type === 'liquidation') {
+      const set = liqSubs.get(msg.symbol);
+      if (set) for (const h of [...set]) h({ time: msg.time, price: msg.price, size: msg.size, side: msg.side });
     } else if (msg.type === 'status') {
       if (msg.state === 'live') attempt = 0;
       setStatus(msg.state === 'live' ? 'live' : 'reconnecting', msg.detail);
@@ -90,12 +116,12 @@ export function createProxyFeed(options: ProxyFeedOptions = {}): Feed {
 
   function onOpen(): void {
     // (Re)subscribe everything; the server answers with its current upstream status.
-    for (const symbol of subs.keys()) send({ type: 'subscribe', symbol });
+    for (const symbol of wanted()) send({ type: 'subscribe', symbol });
   }
 
   function onClose(event: CloseEvent): void {
     releaseSocket();
-    if (destroyed || subs.size === 0) return;
+    if (destroyed || wanted().size === 0) return;
     attempt++;
     const delay = Math.min(retryMaxMs, retryBaseMs * 2 ** (attempt - 1));
     setStatus('reconnecting', `socket closed (${event.code || 1006}), retry in ${formatDelay(delay)}`);
@@ -103,7 +129,7 @@ export function createProxyFeed(options: ProxyFeedOptions = {}): Feed {
   }
 
   function connect(): void {
-    if (destroyed || socket || subs.size === 0) return;
+    if (destroyed || socket || wanted().size === 0) return;
     if (status.state === 'closed') setStatus('connecting');
     try {
       socket = new SocketImpl(wsUrl);
@@ -143,14 +169,29 @@ export function createProxyFeed(options: ProxyFeedOptions = {}): Feed {
   const canListen = typeof globalThis.addEventListener === 'function';
   if (canListen) globalThis.addEventListener('online', onOnline);
 
+  /** A symbol got its first listener (ticks or liquidations): make sure the socket streams it. */
+  function acquire(symbol: string, wasWanted: boolean): void {
+    if (!socket && retryTimer === null) connect();
+    else if (!wasWanted) send({ type: 'subscribe', symbol });
+  }
+
+  /** A listener went away: drop the symbol from the socket, and the socket itself when nothing is left. */
+  function release(symbol: string): void {
+    if (isWanted(symbol)) return;
+    send({ type: 'unsubscribe', symbol });
+    if (wanted().size === 0) {
+      stopStream();
+      status = { state: 'closed', since: Date.now() / 1000 };
+    }
+  }
+
   function subscribe(symbol: string, handlers: FeedHandlers): () => void {
     if (destroyed) return () => {};
+    const wasWanted = isWanted(symbol);
     let set = subs.get(symbol);
-    const isNewSymbol = !set;
     if (!set) subs.set(symbol, (set = new Set()));
     set.add(handlers);
-    if (!socket && retryTimer === null) connect();
-    else if (isNewSymbol) send({ type: 'subscribe', symbol });
+    acquire(symbol, wasWanted);
     handlers.onStatus?.(status);
     let active = true;
     return () => {
@@ -159,11 +200,42 @@ export function createProxyFeed(options: ProxyFeedOptions = {}): Feed {
       const current = subs.get(symbol);
       if (!current || !current.delete(handlers) || current.size > 0) return;
       subs.delete(symbol);
-      send({ type: 'unsubscribe', symbol });
-      if (subs.size === 0) {
-        stopStream();
-        status = { state: 'closed', since: Date.now() / 1000 };
-      }
+      release(symbol);
+    };
+  }
+
+  // ---- liquidation events (optional capability) ---------------------------------------------------
+  async function liquidations(symbol: string, from?: number): Promise<{ source: string; events: LiquidationEvent[] }> {
+    if (destroyed) throw new Error('feed is destroyed');
+    const q = new URLSearchParams({ symbol });
+    if (from !== undefined) q.set('from', String(from));
+    const abort = new AbortController();
+    pending.add(abort);
+    try {
+      const res = await fetchImpl(`${base}/api/liquidations?${q}`, { signal: abort.signal });
+      const body = (await res.json().catch(() => null)) as { source?: string; events?: LiquidationEvent[]; error?: string } | null;
+      if (!res.ok || !body || !Array.isArray(body.events)) throw new Error(body?.error ?? `liquidations request failed (HTTP ${res.status})`);
+      return { source: body.source ?? 'unknown', events: body.events };
+    } finally {
+      pending.delete(abort);
+    }
+  }
+
+  function onLiquidation(symbol: string, handler: (e: LiquidationEvent) => void): () => void {
+    if (destroyed) return () => {};
+    const wasWanted = isWanted(symbol);
+    let set = liqSubs.get(symbol);
+    if (!set) liqSubs.set(symbol, (set = new Set()));
+    set.add(handler);
+    acquire(symbol, wasWanted);
+    let active = true;
+    return () => {
+      if (!active) return;
+      active = false;
+      const current = liqSubs.get(symbol);
+      if (!current || !current.delete(handler) || current.size > 0) return;
+      liqSubs.delete(symbol);
+      release(symbol);
     };
   }
 
@@ -177,9 +249,10 @@ export function createProxyFeed(options: ProxyFeedOptions = {}): Feed {
     // Last call the handlers will ever get; after this the feed is silent.
     setStatus('closed', 'destroyed');
     subs.clear();
+    liqSubs.clear();
   }
 
-  return { history, subscribe, destroy };
+  return { history, subscribe, destroy, liquidations, onLiquidation };
 }
 
 function formatDelay(ms: number): string {

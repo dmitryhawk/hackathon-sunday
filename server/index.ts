@@ -3,6 +3,7 @@
  *
  *   GET /api/health                       → { mode: "live" | "mock", ... }
  *   GET /api/history?symbol&timeframe&…   → { bars: Bar[] }
+ *   GET /api/liquidations?symbol[&from]   → { source, events } — liquidation events (OKX perps; see liquidations.ts)
  *   WS  /ws                               → tick relay: ONE upstream connection for all browser clients
  *   everything else                       → static files from demo/
  *
@@ -24,6 +25,8 @@ import type { WebSocket } from 'ws';
 import type { Feed, FeedStatus } from '../src/feed/types.ts';
 import { createMockFeed } from '../src/feed/mock.ts';
 import { clampLimit, createTwelveDataFeed, isTimeframe } from './twelvedata.ts';
+import { createOkxLiquidations, liquidationsFromSource, noLiquidations } from './liquidations.ts';
+import type { LiquidationService } from './liquidations.ts';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const SYMBOL_RE = /^[A-Za-z0-9][A-Za-z0-9./:_-]{0,31}$/;
@@ -43,6 +46,8 @@ export interface ServerOptions {
   maxSymbols?: number;
   /** Inject a feed (tests). Overrides apiKey. */
   feed?: Feed;
+  /** Inject a liquidation service, or `false` to switch liquidations off. Default: OKX in live mode, synthetic in mock mode. */
+  liquidations?: LiquidationService | false;
   log?: (line: string) => void;
 }
 
@@ -61,11 +66,17 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
   const apiKey = options.apiKey?.trim() ?? '';
   const mode: 'live' | 'mock' = options.feed ? 'mock' : apiKey ? 'live' : 'mock';
   const feed: Feed = options.feed ?? (apiKey ? createTwelveDataFeed({ apiKey, log }) : createMockFeed({ seed: 12 }));
+  const liquidations: LiquidationService =
+    options.liquidations === false ? noLiquidations
+    : options.liquidations ? options.liquidations
+    : mode === 'live' ? createOkxLiquidations({ log })
+    : 'onLiquidation' in feed ? liquidationsFromSource(feed as ReturnType<typeof createMockFeed>)
+    : noLiquidations;
 
   // ---- tick relay ---------------------------------------------------------------------------------
   const wss = new WebSocketServer({ noServer: true, maxPayload: 2048 });
   const clients = new Map<WebSocket, ClientState>();
-  const streams = new Map<string, { clients: Set<WebSocket>; stop: () => void }>();
+  const streams = new Map<string, { clients: Set<WebSocket>; stop: () => void; stopLiquidations: () => void }>();
   let lastStatus: { state: 'live' | 'reconnecting'; detail?: string } = { state: 'reconnecting', detail: 'connecting' };
 
   const sendTo = (client: WebSocket, payload: unknown) => {
@@ -97,7 +108,7 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
     if (!stream) {
       if (streams.size >= maxSymbols) return sendTo(client, { type: 'error', message: 'server symbol limit reached' });
       const members = new Set<WebSocket>();
-      stream = { clients: members, stop: () => {} };
+      stream = { clients: members, stop: () => {}, stopLiquidations: () => {} };
       streams.set(symbol, stream);
       stream.stop = feed.subscribe(symbol, {
         onTick: (tick) => {
@@ -105,6 +116,10 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
           for (const c of members) if (c.readyState === c.OPEN && c.bufferedAmount < 1_000_000) c.send(frame);
         },
         onStatus: onUpstreamStatus,
+      });
+      stream.stopLiquidations = liquidations.subscribe(symbol, (event) => {
+        const frame = JSON.stringify({ type: 'liquidation', symbol, ...event });
+        for (const c of members) if (c.readyState === c.OPEN && c.bufferedAmount < 1_000_000) c.send(frame);
       });
     }
     stream.clients.add(client);
@@ -118,7 +133,7 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
     const stream = streams.get(symbol);
     if (!stream) return;
     stream.clients.delete(client);
-    if (stream.clients.size === 0) { streams.delete(symbol); stream.stop(); }
+    if (stream.clients.size === 0) { streams.delete(symbol); stream.stop(); stream.stopLiquidations(); }
   }
 
   wss.on('connection', (client) => {
@@ -181,6 +196,20 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
     }
   }
 
+  async function handleLiquidations(url: URL, res: ServerResponse): Promise<void> {
+    const symbol = (url.searchParams.get('symbol') ?? '').toUpperCase();
+    if (!SYMBOL_RE.test(symbol)) return json(res, 400, { error: 'invalid symbol' });
+    const raw = url.searchParams.get('from');
+    const from = raw === null || raw === '' ? undefined : Number(raw);
+    if (from !== undefined && !(Number.isFinite(from) && from >= 0)) return json(res, 400, { error: 'from must be a non-negative number' });
+    try {
+      json(res, 200, { source: liquidations.sourceName(symbol) ?? 'none', events: await liquidations.events(symbol, from) });
+    } catch (err) {
+      log(`liquidations ${symbol} failed: ${err instanceof Error ? err.message : String(err)}`);
+      json(res, 200, { source: liquidations.sourceName(symbol) ?? 'none', events: [] }); // optional data must never break the page
+    }
+  }
+
   async function handleStatic(pathname: string, res: ServerResponse, head: boolean): Promise<void> {
     let rel: string;
     try { rel = decodeURIComponent(pathname); } catch { res.writeHead(400).end(); return; }
@@ -201,9 +230,11 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
     const url = new URL(req.url ?? '/', 'http://localhost');
     if (req.method !== 'GET' && req.method !== 'HEAD') { json(res, 405, { error: 'method not allowed' }); return; }
     if (url.pathname === '/api/health') {
-      json(res, 200, { mode, upstream: streams.size ? lastStatus.state : 'idle', detail: lastStatus.detail, clients: clients.size, symbols: [...streams.keys()] });
+      json(res, 200, { mode, upstream: streams.size ? lastStatus.state : 'idle', detail: lastStatus.detail, liquidations: liquidations.state, clients: clients.size, symbols: [...streams.keys()] });
     } else if (url.pathname === '/api/history') {
       void handleHistory(url, res);
+    } else if (url.pathname === '/api/liquidations') {
+      void handleLiquidations(url, res);
     } else if (url.pathname.startsWith('/api/')) {
       json(res, 404, { error: 'not found' });
     } else {
@@ -233,7 +264,8 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
     close: () =>
       new Promise<void>((done) => {
         clearInterval(pingTimer);
-        for (const stream of streams.values()) stream.stop();
+        for (const stream of streams.values()) { stream.stop(); stream.stopLiquidations(); }
+        liquidations.destroy();
         streams.clear();
         for (const client of clients.keys()) client.terminate();
         clients.clear();

@@ -14,6 +14,7 @@
 import type { Bar, Tick, Timeframe, UTCSeconds } from '../core/types.ts';
 import { TIMEFRAMES } from '../core/types.ts';
 import type { Feed, FeedHandlers, FeedState, HistoryRequest } from './types.ts';
+import type { LiquidationEvent, LiquidationSource } from './proxy.ts';
 import { hash32, hashString, hashUnit } from './random.ts';
 
 export interface MockFeedOptions {
@@ -31,8 +32,8 @@ export interface MockFeedOptions {
   autoStart?: boolean;
 }
 
-export interface MockFeed extends Feed {
-  /** Emit every tick that became due since the last call. Returns how many were delivered. */
+export interface MockFeed extends Feed, LiquidationSource {
+  /** Emit every tick (and liquidation event) that became due since the last call. Returns how many were delivered. */
   pump(): number;
   /** The tick on the grid at or before `time` (pure, no side effects). */
   tickAt(symbol: string, time: UTCSeconds): Tick;
@@ -53,6 +54,16 @@ interface Sub {
   lastIndex: number; // last emitted tick grid index
 }
 
+interface LiqSub {
+  symbol: string;
+  handler: (e: LiquidationEvent) => void;
+  lastTime: number; // events with time <= lastTime were already delivered
+}
+
+const LIQ_LOOKBACK = 5; // a cascade needs a new low/high versus this many previous minutes
+const LIQ_DEFAULT_WINDOW = 6 * 3600; // liquidations() without `from` covers the last 6 hours
+const LIQ_MAX_WINDOW = 24 * 3600;
+
 export function createMockFeed(options: MockFeedOptions = {}): MockFeed {
   const seed = (options.seed ?? 1) | 0;
   const volatility = options.volatility ?? 0.0002;
@@ -66,6 +77,7 @@ export function createMockFeed(options: MockFeedOptions = {}): MockFeed {
   const tickSec = tickMs / 1000;
 
   const subs = new Set<Sub>();
+  const liqSubs = new Set<LiqSub>();
   const barCache = new Map<string, Bar>();
   let timer: ReturnType<typeof setInterval> | null = null;
   let destroyed = false;
@@ -116,6 +128,67 @@ export function createMockFeed(options: MockFeedOptions = {}): MockFeed {
     return { time: m * 60, open, high, low, close };
   }
 
+  /** Tick indices inside minute `m` at which the bar's low and high are printed (always interior, never equal). */
+  function extremeTicks(streamId: number, m: number): { jl: number; jh: number } {
+    const last = perMinute - 1;
+    const interior = perMinute - 2; // indices 1 … last-1
+    const jl = 1 + (hash32(streamId, 104, m) % interior);
+    let jh = 1 + (hash32(streamId, 105, m) % interior);
+    if (jh === jl) jh = jl < last - 1 ? jl + 1 : jl - 1;
+    return { jl, jh };
+  }
+
+  /**
+   * Synthetic liquidation cascade of minute `m` (usually none). Like the real thing, liquidations cluster
+   * where price breaks out: a minute that prints a new low versus the previous minutes AND falls hard
+   * liquidates longs around that low; the mirror case liquidates shorts around the high.
+   * Pure function of (seed, symbol, minute) and it only looks at the past, so history and live agree.
+   */
+  function cascade(symbol: string, m: number): LiquidationEvent[] {
+    const s = stream(symbol);
+    const bar = minuteBar(symbol, m);
+    const typical = volatility * Math.sqrt(60) * bar.open; // a typical one-minute move
+    let prevLow = Infinity;
+    let prevHigh = -Infinity;
+    for (let k = 1; k <= LIQ_LOOKBACK; k++) {
+      const b = minuteBar(symbol, m - k);
+      if (b.low < prevLow) prevLow = b.low;
+      if (b.high > prevHigh) prevHigh = b.high;
+    }
+    const longs = bar.low < prevLow && bar.open - bar.low > 0.45 * typical;
+    const shorts = bar.high > prevHigh && bar.high - bar.open > 0.45 * typical;
+    if (longs === shorts) return []; // neither, or a whipsaw minute we do not try to model
+    const side = longs ? 'long' : 'short';
+    const { jl, jh } = extremeTicks(s.id, m);
+    const at = longs ? jl : jh;
+    const extreme = longs ? bar.low : bar.high;
+    const count = 3 + (hash32(s.id, 201, m) % 10);
+    const events: LiquidationEvent[] = [];
+    for (let i = 0; i < count; i++) {
+      // Spread over ~2 ticks around the extreme, slightly inside the bar's range; sizes are heavy-tailed.
+      const offset = (hashUnit(s.id, 202, m, i) + 1) * tickSec;
+      const depth = Math.abs(hashUnit(s.id, 203, m, i)) * 0.25 * (bar.high - bar.low);
+      const u = (hashUnit(s.id, 204, m, i) + 1) / 2;
+      const notional = 500 * Math.exp(5.5 * u * u); // ≈ $500 … $120k
+      events.push({
+        time: Math.round((m * 60 + Math.min(at * tickSec + offset, 60 - 0.001)) * 1000) / 1000,
+        price: round(longs ? extreme + depth : extreme - depth, s.decimals),
+        size: Math.round((notional / bar.open) * 1e6) / 1e6,
+        side,
+      });
+    }
+    return events.sort((a, b) => a.time - b.time);
+  }
+
+  /** All synthetic liquidations with from < time <= to, ascending. */
+  function liquidationsBetween(symbol: string, from: number, to: number): LiquidationEvent[] {
+    const out: LiquidationEvent[] = [];
+    for (let m = Math.max(0, Math.floor(from / 60)); m <= Math.floor(to / 60); m++) {
+      for (const e of cascade(symbol, m)) if (e.time > from && e.time <= to) out.push(e);
+    }
+    return out;
+  }
+
   /** Price of tick `j` (0 … perMinute-1) inside minute `m`. Touches the bar's high and low exactly once each. */
   function tickPrice(symbol: string, m: number, j: number): number {
     const s = stream(symbol);
@@ -123,10 +196,7 @@ export function createMockFeed(options: MockFeedOptions = {}): MockFeed {
     const last = perMinute - 1;
     if (j <= 0) return bar.open;
     if (j >= last) return bar.close;
-    const interior = perMinute - 2; // indices 1 … last-1
-    const jl = 1 + (hash32(s.id, 104, m) % interior);
-    let jh = 1 + (hash32(s.id, 105, m) % interior);
-    if (jh === jl) jh = jl < last - 1 ? jl + 1 : jl - 1;
+    const { jl, jh } = extremeTicks(s.id, m);
     if (j === jl) return bar.low;
     if (j === jh) return bar.high;
     // Piecewise-linear between the waypoints around j, plus a little noise, clamped into the bar's range.
@@ -231,11 +301,21 @@ export function createMockFeed(options: MockFeedOptions = {}): MockFeed {
         delivered++;
       }
     }
+    const nowSec = now() / 1000;
+    for (const sub of [...liqSubs]) {
+      const from = Math.max(sub.lastTime, nowSec - MAX_CATCH_UP * tickSec);
+      sub.lastTime = nowSec;
+      for (const event of liquidationsBetween(sub.symbol, from, nowSec)) {
+        if (destroyed || !liqSubs.has(sub)) break;
+        sub.handler(event);
+        delivered++;
+      }
+    }
     return delivered;
   }
 
   function syncTimer(): void {
-    const wanted = autoStart && subs.size > 0 && !destroyed;
+    const wanted = autoStart && subs.size + liqSubs.size > 0 && !destroyed;
     if (wanted && timer === null) timer = setInterval(pump, tickMs);
     else if (!wanted && timer !== null) { clearInterval(timer); timer = null; }
   }
@@ -252,10 +332,29 @@ export function createMockFeed(options: MockFeedOptions = {}): MockFeed {
     };
   }
 
+  function liquidations(symbol: string, from?: number): Promise<{ source: string; events: LiquidationEvent[] }> {
+    const nowSec = now() / 1000;
+    const start = Math.max(from ?? nowSec - LIQ_DEFAULT_WINDOW, nowSec - LIQ_MAX_WINDOW);
+    // `from` is inclusive in the contract; liquidationsBetween is exclusive on the left.
+    return Promise.resolve({ source: 'mock', events: liquidationsBetween(symbol, start - 0.0005, nowSec) });
+  }
+
+  function onLiquidation(symbol: string, handler: (e: LiquidationEvent) => void): () => void {
+    if (destroyed) return () => {};
+    const sub: LiqSub = { symbol, handler, lastTime: now() / 1000 };
+    liqSubs.add(sub);
+    syncTimer();
+    return () => {
+      if (!liqSubs.delete(sub)) return;
+      syncTimer();
+    };
+  }
+
   function destroy(): void {
     if (destroyed) return;
     destroyed = true;
     subs.clear();
+    liqSubs.clear();
     barCache.clear();
     syncTimer();
   }
@@ -264,6 +363,8 @@ export function createMockFeed(options: MockFeedOptions = {}): MockFeed {
     history,
     subscribe,
     destroy,
+    liquidations,
+    onLiquidation,
     pump,
     tickAt: (symbol, time) => tickOfIndex(symbol, gridIndex(time)),
     barAt,
