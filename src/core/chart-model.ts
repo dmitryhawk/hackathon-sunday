@@ -112,6 +112,26 @@ export interface MeasurementStats {
   seconds: number;
 }
 
+/** One comparison line as the caller supplies it. */
+export interface CompareInput {
+  /** Stable identifier, usually the symbol. */
+  id: string;
+  /** Legend text. Defaults to `id`. */
+  label?: string;
+  color?: string;
+  bars: readonly Bar[];
+}
+
+export interface CompareInfo {
+  id: string;
+  label: string;
+  color: string;
+  /** % change since the anchor at the newest bar on screen (null when the series has no data there). */
+  changePct: number | null;
+}
+
+const COMPARE_COLORS = ['#58a6ff', '#d2a8ff', '#f0883e', '#e3b341', '#56d4dd'];
+
 export interface ChartDescription extends RangeSummary {
   symbol: string;
   timeframe: Timeframe;
@@ -157,6 +177,17 @@ export class ChartModel {
   private profileBins = new Float64Array(256);
   private profile: PriceProfile | null = null;
 
+  /**
+   * Comparison overlays. Each line is REBASED onto the main price scale at one explicit anchor bar:
+   * y = mainClose(anchor) × otherClose(t) / otherClose(anchor). The anchor is a point in time the
+   * user sets, so the picture does not change when the chart is scrolled.
+   */
+  private compare: { id: string; label: string; color: string; store: BarStore; y: Float64Array; pct: number | null }[] = [];
+  private anchorTime: UTCSeconds | null = null;
+  private compareFrom = 0;
+  private compareCount = 0;
+  private mainPct: number | null = null;
+
   private measures: Measurement[] = [];
   private draft: Measurement | null = null;
   private nextMeasureId = 1;
@@ -172,7 +203,7 @@ export class ChartModel {
 
   constructor(options: ChartModelOptions = {}) {
     this.store = new BarStore({ maxBars: options.maxBars });
-    this.timeframe = options.timeframe ?? '1m';
+    this.timeframe = isTimeframe(options.timeframe) ? options.timeframe : '1m';
     this.theme = { ...DARK_THEME, ...options.theme };
     this.title = options.title ?? '';
     this.rightMargin = options.rightMarginBars ?? 6;
@@ -213,6 +244,8 @@ export class ChartModel {
 
   /** Called by the host on mount and on every container resize. The right edge stays anchored. */
   setSize(width: number, height: number, pixelRatio = 1): void {
+    if (!Number.isFinite(width) || !Number.isFinite(height)) return; // a bad measurement must not wipe the layout
+    if (!(pixelRatio > 0) || !Number.isFinite(pixelRatio)) pixelRatio = this.pixelRatio;
     width = Math.max(0, Math.floor(width));
     height = Math.max(0, Math.floor(height));
     if (width === this.width && height === this.height && pixelRatio === this.pixelRatio) return;
@@ -236,8 +269,11 @@ export class ChartModel {
     const wasLive = this.isAtLiveEdge();
     const centreTime = keep ? this.timeAtX(plotWidth / 2) : undefined;
 
-    if (options.timeframe) this.timeframe = options.timeframe;
-    this.data.setAll(bars, 'history');
+    if (isTimeframe(options.timeframe)) this.timeframe = options.timeframe;
+    // A new series (not a timeframe switch of the same one) has its own price level: measurements
+    // anchored to the old prices would be drawn off-scale, so they go.
+    if (options.timeframe === undefined && !options.keepPosition) this.measures = [];
+    this.data.setAll(this.aligned(bars), 'history');
     this.axisWidth = MIN_AXIS_WIDTH;
     this.manualRange = null; // a new symbol/timeframe has a new price level
 
@@ -254,7 +290,7 @@ export class ChartModel {
   mergeBars(bars: readonly Bar[], source: BarSource = 'history'): number {
     let accepted = 0;
     this.mutate(() => {
-      accepted = this.store.merge(bars, source);
+      accepted = this.store.merge(this.aligned(bars), source);
     });
     return accepted;
   }
@@ -263,7 +299,7 @@ export class ChartModel {
   applyBar(bar: Bar, source: BarSource = 'live'): UpdateResult {
     let result: UpdateResult = 'ignored';
     this.mutate(() => {
-      result = this.store.upsert(bar, source);
+      result = this.store.upsert(this.aligned([bar])[0], source);
     });
     return result;
   }
@@ -275,6 +311,26 @@ export class ChartModel {
       result = this.store.applyTick(tick, this.barSeconds);
     });
     return result;
+  }
+
+  /**
+   * Snap bar open times to the timeframe grid. Ticks are always bucketed on that grid, so a history
+   * bar stamped 17 s late would otherwise sit next to — not under — the candle built from ticks.
+   */
+  private aligned(bars: readonly Bar[]): readonly Bar[] {
+    if (!Array.isArray(bars)) return [];
+    const step = this.barSeconds;
+    let out: Bar[] | null = null;
+    for (let i = 0; i < bars.length; i++) {
+      const bar = bars[i];
+      if (!bar || !Number.isFinite(bar.time) || bar.time % step === 0) {
+        if (out) out.push(bar);
+        continue;
+      }
+      if (!out) out = bars.slice(0, i); // copy only when something actually needs fixing
+      out.push({ ...bar, time: Math.floor(bar.time / step) * step });
+    }
+    return out ?? bars;
   }
 
   clear(): void {
@@ -309,7 +365,8 @@ export class ChartModel {
       this.setViewport({ spacing: this.vp.spacing, right: this.liveRight() });
     } else if (atLive) {
       this.setViewport({ spacing: this.vp.spacing, right: this.vp.right + (store.size - sizeBefore) });
-    } else if (anchorTime !== undefined && store.size !== sizeBefore) {
+    } else if (anchorTime !== undefined && (store.size !== sizeBefore || store.time(Math.min(anchorIndex, store.size - 1)) !== anchorTime)) {
+      // Indexes shifted (bars inserted before the view, or the oldest ones trimmed at maxBars): follow the bar, not the index.
       this.setViewport({ spacing: this.vp.spacing, right: store.lowerBound(anchorTime) + anchorOffset });
     }
     this.invalidate();
@@ -339,7 +396,7 @@ export class ChartModel {
    * Pass null to remove the layer.
    */
   setHeat(points: readonly HeatPoint[] | null, options: { label?: string; unit?: string } = {}): void {
-    this.heat = points ? points.filter(isHeatPoint).sort((a, b) => a.time - b.time) : [];
+    this.heat = Array.isArray(points) ? points.filter(isHeatPoint).sort((a, b) => a.time - b.time) : [];
     this.heatLabel = options.label ?? this.heatLabel;
     this.heatUnit = options.unit ?? this.heatUnit;
     if (!points) this.heatLabel = this.heatUnit = '';
@@ -348,6 +405,7 @@ export class ChartModel {
 
   /** Append live heat points. Out-of-order points are placed correctly; exact duplicates are dropped. */
   addHeat(points: readonly HeatPoint[]): void {
+    if (!Array.isArray(points)) return;
     let changed = false;
     for (const p of points) {
       if (!isHeatPoint(p)) continue;
@@ -368,6 +426,154 @@ export class ChartModel {
 
   get heatCount(): number {
     return this.heat.length;
+  }
+
+  // -------------------------------------------------------------- compare
+
+  /** Replace the comparison lines ([] removes them). The anchor is kept; the first call puts it at the left edge. */
+  setCompare(series: readonly CompareInput[]): void {
+    const used = new Set<string>();
+    this.compare = (Array.isArray(series) ? series : [])
+      .filter((s) => s && typeof s.id === 'string' && !used.has(s.id) && used.add(s.id))
+      .map((s, i) => {
+        const store = new BarStore({ capacity: Math.max(64, s.bars.length) });
+        store.setAll(this.aligned(s.bars), 'history');
+        return { id: s.id, label: s.label ?? s.id, color: s.color ?? COMPARE_COLORS[i % COMPARE_COLORS.length], store, y: new Float64Array(0), pct: null };
+      });
+    if (!this.compare.length) this.anchorTime = null;
+    else if (this.anchorTime === null) this.resetCompareAnchor();
+    this.invalidate();
+  }
+
+  /** Merge more bars into one comparison line (older history, backfill). */
+  mergeCompare(id: string, bars: readonly Bar[]): void {
+    const s = this.compare.find((c) => c.id === id);
+    if (s && s.store.merge(this.aligned(bars), 'history')) this.invalidate();
+  }
+
+  /** Live tick for a comparison line; candles are built with the chart's timeframe, like the main series. */
+  applyCompareTick(id: string, tick: Tick): void {
+    const s = this.compare.find((c) => c.id === id);
+    if (s && s.store.applyTick(tick, this.barSeconds) !== 'ignored') this.invalidate();
+  }
+
+  /** Move the 0% point to a moment in time (snapped to a bar). */
+  setCompareAnchor(time: UTCSeconds): void {
+    const data = this.data;
+    if (!data.size || !Number.isFinite(time)) return;
+    const index = Math.min(data.size - 1, data.lowerBound(time));
+    if (data.time(index) === this.anchorTime) return;
+    this.anchorTime = data.time(index);
+    this.invalidate();
+  }
+
+  /** Move the anchor to the bar under pixel x (used while dragging the anchor line). */
+  setCompareAnchorAtX(x: number): void {
+    const p = this.pointAt(x, 0);
+    if (p) this.setCompareAnchor(p.time);
+  }
+
+  /** Put the anchor on the first bar currently on screen. */
+  resetCompareAnchor(): void {
+    const range = visibleRange(this.vp, this.layout().plotWidth, this.data.size);
+    if (range) this.setCompareAnchor(this.data.time(Math.min(range.to, range.from + 1)));
+  }
+
+  /** Pixel x of the anchor line, or null when no comparison is shown. */
+  compareAnchorX(): number | null {
+    if (!this.compare.length || this.anchorTime === null || !this.data.size) return null;
+    const index = Math.min(this.data.size - 1, this.data.lowerBound(this.anchorTime));
+    return indexToX(this.vp, this.layout().plotWidth, index);
+  }
+
+  getCompare(): { anchor: UTCSeconds | null; mainChangePct: number | null; series: CompareInfo[] } {
+    return {
+      anchor: this.anchorTime,
+      mainChangePct: this.mainPct,
+      series: this.compare.map((c) => ({ id: c.id, label: c.label, color: c.color, changePct: c.pct })),
+    };
+  }
+
+  /**
+   * Rebase every comparison line for the visible bars and return the price span they cover,
+   * so auto-scale can keep them on screen. One forward pass per line: both series are sorted by time.
+   */
+  private prepareCompare(range: IndexRange): PriceRange | null {
+    this.compareFrom = range.from;
+    this.compareCount = 0;
+    this.mainPct = null;
+    const data = this.data;
+    if (!this.compare.length || this.anchorTime === null || !data.size) return null;
+    const n = range.to - range.from + 1;
+    this.compareCount = n;
+    const anchorIndex = Math.min(data.size - 1, data.lowerBound(this.anchorTime));
+    const anchorTime = data.time(anchorIndex);
+    const baseMain = data.close(anchorIndex);
+    this.mainPct = baseMain !== 0 ? (data.close(range.to) / baseMain - 1) * 100 : null;
+    // In replay a comparison bar is only known once it has closed before the replay clock.
+    const horizon = this.replay ? this.replay.time : Infinity;
+    const step = this.barSeconds;
+    let min = Infinity;
+    let max = -Infinity;
+    for (const s of this.compare) {
+      if (s.y.length < n) s.y = new Float64Array(n * 2);
+      s.pct = null;
+      const st = s.store;
+      let j = st.lowerBound(anchorTime);
+      if (j >= st.size || st.time(j) > anchorTime) j--;
+      const baseOther = j >= 0 ? st.close(j) : NaN;
+      if (!st.size || !(baseOther > 0)) {
+        s.y.fill(NaN, 0, n);
+        continue; // the line has no data at the anchor: draw nothing rather than rebase on a guess
+      }
+      let k = st.lowerBound(data.time(range.from));
+      if (k >= st.size || st.time(k) > data.time(range.from)) k--;
+      for (let i = 0; i < n; i++) {
+        const t = data.time(range.from + i);
+        while (k + 1 < st.size && st.time(k + 1) <= t) k++;
+        if (k < 0 || t - st.time(k) > step * 3 || st.time(k) + step > horizon + step) {
+          s.y[i] = NaN; // no data near this bar (or it is still in the replay's future)
+          continue;
+        }
+        const ratio = st.close(k) / baseOther;
+        const y = baseMain * ratio;
+        s.y[i] = y;
+        s.pct = (ratio - 1) * 100;
+        if (y < min) min = y;
+        if (y > max) max = y;
+      }
+    }
+    return max >= min ? { min, max } : null;
+  }
+
+  private drawCompare(b: SceneBuilder, range: IndexRange, plotWidth: number, plotHeight: number): void {
+    if (!this.compareCount) return;
+    const pr = this.priceRange;
+    for (const s of this.compare) {
+      const line = b.lines(s.color, 1.6);
+      let px = NaN;
+      let py = NaN;
+      for (let i = 0; i < this.compareCount; i++) {
+        const v = s.y[i];
+        if (v !== v) {
+          px = NaN;
+          continue;
+        }
+        const x = indexToX(this.vp, plotWidth, range.from + i);
+        const y = priceToY(pr, plotHeight, v);
+        if (px === px) line.push(px, py, x, y);
+        px = x;
+        py = y;
+      }
+    }
+    const ax = this.compareAnchorX();
+    if (ax !== null && ax >= -1 && ax <= plotWidth + 1) {
+      const x = this.snap(ax);
+      b.lines(this.theme.text, 1 / this.pixelRatio).push(x, 0, x, plotHeight);
+      // a grip so the line reads as draggable
+      b.rects(this.theme.text).push(x - 3, plotHeight / 2 - 12, 6, 24);
+      b.text('0% anchor', clamp(x + 8, 4, Math.max(4, plotWidth - 70)), plotHeight - 12, this.theme.text, { size: 10, bold: true });
+    }
   }
 
   // --------------------------------------------------------- measurements
@@ -682,6 +888,8 @@ export class ChartModel {
   }
 
   setViewport(vp: Viewport): void {
+    // One NaN here would poison every later frame; refuse it at the door.
+    if (!vp || !Number.isFinite(vp.spacing) || !Number.isFinite(vp.right)) return;
     const { plotWidth } = this.layout();
     const next = clampViewport(vp, plotWidth, this.data.size);
     if (next.spacing === this.vp.spacing && next.right === this.vp.right && !this.mainDirty) {
@@ -794,6 +1002,11 @@ export class ChartModel {
 
     // Auto-scale: the price axis always fits exactly what is on screen.
     const raw = store.priceRange(range.from, range.to) ?? { min: 0, max: 1 };
+    const extra = this.prepareCompare(range);
+    if (extra) {
+      raw.min = Math.min(raw.min, extra.min);
+      raw.max = Math.max(raw.max, extra.max);
+    }
     this.priceRange = this.manualRange ?? padRange(raw, 0.08);
     const pr = this.priceRange;
     const decimals = this.decimals();
@@ -825,6 +1038,7 @@ export class ChartModel {
     this.drawProfile(b, range, plotWidth, plotHeight);
     this.drawGaps(b, range, plotWidth, plotHeight);
     this.drawCandles(b, range, plotWidth, plotHeight);
+    this.drawCompare(b, range, plotWidth, plotHeight);
     this.drawHeat(b, range, plotWidth, plotHeight);
     for (const m of this.measures) this.drawMeasure(b, m, plotWidth, plotHeight);
     b.unclip();
@@ -868,6 +1082,21 @@ export class ChartModel {
       b.text(label, x, plotHeight + L.axisHeight / 2, t.major ? th.text : th.textMuted, {
         align: 'center',
         bold: t.major,
+      });
+    }
+
+    // --- comparison lines: % since the anchor, on the axis at each line's last point
+    for (const s of this.compare) {
+      if (s.pct === null) continue;
+      let v = NaN;
+      for (let i = this.compareCount - 1; i >= 0 && v !== v; i--) v = s.y[i];
+      const y = priceToY(pr, plotHeight, v);
+      if (!(y >= 0 && y <= plotHeight)) continue;
+      b.text((s.pct >= 0 ? '+' : '') + s.pct.toFixed(2) + '%', plotWidth + 8, y, '#0e1116', {
+        background: s.color,
+        padX: 5,
+        padY: 3,
+        bold: true,
       });
     }
 
@@ -1153,6 +1382,25 @@ export class ChartModel {
     if (store.source(index) === 'live' && plotWidth > 420) {
       b.text(this.replay ? '● forming' : '● unconfirmed (built from ticks)', x, y, th.provisional, { size: 10 });
     }
+    if (this.compare.length && this.compareCount) {
+      // "Since the anchor" for the hovered bar (or the newest one on screen).
+      const at = clamp(index - this.compareFrom, 0, this.compareCount - 1);
+      const anchorIndex = this.anchorTime === null ? 0 : Math.min(store.size - 1, store.lowerBound(this.anchorTime));
+      const base = store.close(anchorIndex);
+      const pctText = (p: number): string => (p >= 0 ? '+' : '') + p.toFixed(2) + '%';
+      const ly = this.heat.length && this.heatLabel ? 48 : 32;
+      let lx = 10;
+      const put = (text: string, colour: string, bold = true): void => {
+        b.text(text, lx, ly, colour, { size: 10, bold });
+        lx += text.length * 10 * 0.62 + 12;
+      };
+      put('since anchor', th.textMuted, false);
+      if (base !== 0) put((this.title || 'main') + ' ' + pctText((store.close(clamp(index, 0, store.size - 1)) / base - 1) * 100), th.text);
+      for (const s of this.compare) {
+        const v = s.y[at];
+        put(s.label + ' ' + (v === v && base !== 0 ? pctText((v / base - 1) * 100) : '—'), s.color);
+      }
+    }
     if (this.heat.length && this.heatLabel) {
       const sums = this.heatAt(index);
       const fmt = (v: number): string => (v >= 100 ? v.toFixed(0) : v >= 1 ? v.toFixed(2) : v.toFixed(4));
@@ -1189,4 +1437,8 @@ function formatDuration(seconds: number): string {
 
 function isHeatPoint(p: HeatPoint | null | undefined): p is HeatPoint {
   return !!p && Number.isFinite(p.time) && Number.isFinite(p.price) && Number.isFinite(p.value);
+}
+
+function isTimeframe(tf: unknown): tf is Timeframe {
+  return typeof tf === 'string' && Object.prototype.hasOwnProperty.call(TIMEFRAMES, tf);
 }

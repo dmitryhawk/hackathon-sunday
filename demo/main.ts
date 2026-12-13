@@ -292,7 +292,8 @@ async function startReplay(time: number): Promise<void> {
   if (timeframe !== '1m') {
     // 1-minute bars from the chosen moment on: the candle in progress will form minute by minute.
     try {
-      fineBars = await feed.history({ symbol, timeframe: '1m', from: time, limit: 5000 });
+      // `before` matters: without it a vendor returns its LATEST 5000 minutes, not the first ones after `time`.
+      fineBars = await feed.history({ symbol, timeframe: '1m', from: time, before: time + 5000 * 60, limit: 5000 });
     } catch {
       toast('Minute data unavailable: replay will step by whole ' + timeframe + ' bars');
     }
@@ -442,6 +443,7 @@ function pickSymbol(index: number): void {
   setMenuOpen(false);
   if (!next || next.symbol === symbol) return;
   symbol = next.symbol;
+  chart.clearMeasurements(); // measurements are anchored to prices of the previous instrument
   renderMenu();
   void load();
 }

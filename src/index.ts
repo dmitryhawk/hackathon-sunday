@@ -7,6 +7,8 @@ export { ChartModel } from './core/chart-model.ts';
 export type {
   ChartModelOptions,
   ChartDescription,
+  CompareInfo,
+  CompareInput,
   CrosshairInfo,
   VisibleRangeInfo,
   Layout,

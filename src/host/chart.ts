@@ -8,7 +8,15 @@
  * Every listener is registered with one AbortController signal, so destroy() cannot miss one.
  */
 import { ChartModel } from '../core/chart-model.ts';
-import type { ChartDescription, ChartModelOptions, CrosshairInfo, Measurement, VisibleRangeInfo } from '../core/chart-model.ts';
+import type {
+  ChartDescription,
+  ChartModelOptions,
+  CompareInfo,
+  CompareInput,
+  CrosshairInfo,
+  Measurement,
+  VisibleRangeInfo,
+} from '../core/chart-model.ts';
 import type { ExportField } from '../core/export.ts';
 import type { Theme } from '../core/theme.ts';
 import type { HeatPoint } from '../core/profile.ts';
@@ -81,6 +89,15 @@ export interface Chart {
   setHeat(points: readonly HeatPoint[] | null, options?: { label?: string; unit?: string }): void;
   /** Append live heat points. */
   addHeat(points: readonly HeatPoint[]): void;
+  /**
+   * Comparison lines, rebased onto the main price scale at an explicit anchor bar (the 0% point).
+   * The anchor is a moment in time: drag its line, or call setCompareAnchor. [] removes the lines.
+   */
+  setCompare(series: readonly CompareInput[]): void;
+  mergeCompare(id: string, bars: readonly Bar[]): void;
+  pushCompareTick(id: string, tick: Tick): void;
+  setCompareAnchor(time: UTCSeconds): void;
+  getCompare(): { anchor: UTCSeconds | null; mainChangePct: number | null; series: CompareInfo[] };
   /**
    * Measure mode: dragging draws a pinned measurement (Δ price, Δ %, bars, time) instead of panning.
    * Shift+drag measures at any time. Double-click a measurement to remove it.
@@ -236,6 +253,11 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
   let measureMode = false;
   let measuring = false;
   let scalingAxis = false;
+  let draggingAnchor = false;
+  const nearAnchor = (p: { x: number; y: number }): boolean => {
+    const ax = model.compareAnchorX();
+    return ax !== null && zone(p) === 'plot' && Math.abs(p.x - ax) <= 8;
+  };
 
   /** Which part of the chart a point is in. */
   function zone(p: { x: number; y: number }): 'plot' | 'priceAxis' | 'corner' | 'timeAxis' {
@@ -260,7 +282,8 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
       moved = 0;
       const at = zone(start);
       scalingAxis = pointers.size === 1 && at === 'priceAxis';
-      if (pointers.size === 1 && at === 'plot' && (measureMode || e.shiftKey)) {
+      draggingAnchor = pointers.size === 1 && nearAnchor(start);
+      if (!draggingAnchor && pointers.size === 1 && at === 'plot' && (measureMode || e.shiftKey)) {
         measuring = model.beginMeasure(start.x, start.y);
       }
       if (pointers.size === 2) {
@@ -287,12 +310,25 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
         if (e.pointerType !== 'touch') {
           model.setCrosshair(p);
           const at = zone(p);
-          root.style.cursor = at === 'priceAxis' ? 'ns-resize' : at === 'corner' && !model.autoScale ? 'pointer' : 'crosshair';
+          root.style.cursor = nearAnchor(p)
+            ? 'ew-resize'
+            : at === 'priceAxis'
+              ? 'ns-resize'
+              : at === 'corner' && !model.autoScale
+                ? 'pointer'
+                : 'crosshair';
           requestFrame();
         }
         return;
       }
       pointers.set(e.pointerId, p);
+      if (draggingAnchor && pointers.size === 1) {
+        moved += Math.abs(p.x - prev.x);
+        model.setCompareAnchorAtX(p.x);
+        model.setCrosshair(p);
+        requestFrame();
+        return;
+      }
       if (scalingAxis && pointers.size === 1) {
         // Dragging the price axis stretches the scale around the grabbed price; down = wider range.
         const dy = p.y - prev.y;
@@ -353,8 +389,9 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
       return;
     }
     const tap = e.type === 'pointerup' && moved <= 6 && e.timeStamp - downAt < 400;
-    if (scalingAxis) {
+    if (scalingAxis || draggingAnchor) {
       scalingAxis = false;
+      draggingAnchor = false;
       return;
     }
     if (tap && zone(local(e)) === 'corner' && !model.autoScale) {
@@ -617,6 +654,29 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
       if (!guard()) return;
       model.addHeat(points);
       requestFrame();
+    },
+    setCompare(series) {
+      if (!guard()) return;
+      model.setCompare(series);
+      requestFrame();
+    },
+    mergeCompare(id, bars) {
+      if (!guard()) return;
+      model.mergeCompare(id, bars);
+      requestFrame();
+    },
+    pushCompareTick(id, tick) {
+      if (!guard()) return;
+      model.applyCompareTick(id, tick);
+      requestFrame();
+    },
+    setCompareAnchor(time) {
+      if (!guard()) return;
+      model.setCompareAnchor(time);
+      requestFrame();
+    },
+    getCompare() {
+      return model.getCompare();
     },
     setMeasureMode(enabled) {
       if (!guard()) return;

@@ -152,6 +152,7 @@ export class BarStore {
   /** Upsert many bars. Returns how many were accepted. Fast path for already-sorted input appended at the end. */
   merge(bars: readonly Bar[], source: BarSource = 'history'): number {
     let accepted = 0;
+    if (!Array.isArray(bars)) return 0;
     for (let i = 0; i < bars.length; i++) {
       if (this.upsert(bars[i], source) !== 'ignored') accepted++;
     }
@@ -211,7 +212,7 @@ export class BarStore {
    *       - bar missing → insert a single-price bar so the hole is not silently lost
    */
   applyTick(tick: Tick, stepSeconds: number): UpdateResult {
-    if (!Number.isFinite(tick.time) || !Number.isFinite(tick.price) || !(stepSeconds > 0)) return 'ignored';
+    if (!tick || !Number.isFinite(tick.time) || !Number.isFinite(tick.price) || !(stepSeconds > 0)) return 'ignored';
     const price = tick.price;
     const barTime = Math.floor(tick.time / stepSeconds) * stepSeconds;
     const last = this.len - 1;

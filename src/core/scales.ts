@@ -43,11 +43,13 @@ export function visibleRange(vp: Viewport, plotWidth: number, size: number): Ind
 }
 
 export function panBy(vp: Viewport, dxPixels: number): Viewport {
+  if (!Number.isFinite(dxPixels)) return vp;
   return { spacing: vp.spacing, right: vp.right - dxPixels / vp.spacing };
 }
 
 /** Zoom by `factor` keeping the bar under pixel `x` exactly where it is (cursor/pinch-centre anchored). */
 export function zoomAt(vp: Viewport, plotWidth: number, x: number, factor: number): Viewport {
+  if (!(factor > 0) || !Number.isFinite(factor) || !Number.isFinite(x)) return vp;
   const anchor = xToIndex(vp, plotWidth, x);
   const spacing = clamp(vp.spacing * factor, MIN_SPACING, MAX_SPACING);
   return { spacing, right: anchor + (plotWidth - x) / spacing };

@@ -29,7 +29,7 @@ function mount(n = 300, options: ConstructorParameters<typeof ChartModel>[0] = {
 
 // [critical] R1 — the demo asks for 1m bars `from: replayStart, limit: 5000`; the vendor returns the LAST 5000 of the
 // range, so when the start is more than 5000 minutes back the fine bars begin long after the cutoff.
-test('R1 replay: fine bars that start after the cutoff must not skip ahead or drop bars (no look-ahead)', { todo: 'Replay.advance() consumes the next fine bar even when it belongs to a later candle' }, () => {
+test('R1 replay: fine bars that start after the cutoff must not skip ahead or drop bars (no look-ahead)', () => {
   const source = new BarStore();
   source.setAll(hourly(200));
   const replay = new Replay(source, T0 + 50 * H, H, { fineBars: minutes(150, 200) });
@@ -45,7 +45,7 @@ test('R1 replay: fine bars that start after the cutoff must not skip ahead or dr
   assert.equal(replay.out.size, 200, 'every bar is revealed by the end');
 });
 
-test('R1b replay: a hole inside the fine bars is bridged by whole bars, then fine formation resumes', { todo: 'same defect as R1' }, () => {
+test('R1b replay: a hole inside the fine bars is bridged by whole bars, then fine formation resumes', () => {
   const source = new BarStore();
   source.setAll(hourly(20));
   const fine = [...minutes(5, 7), ...minutes(10, 12)]; // hours 7, 8, 9 have no minute data
@@ -57,7 +57,7 @@ test('R1b replay: a hole inside the fine bars is bridged by whole bars, then fin
 });
 
 // [major] R2 — one bad number poisons the viewport for good.
-test('R2 viewport: NaN / Infinity passed to panBy, zoomAt or setViewport is ignored, not stored', { todo: 'clampViewport() lets non-finite values through; every later frame is NaN' }, () => {
+test('R2 viewport: NaN / Infinity passed to panBy, zoomAt or setViewport is ignored, not stored', () => {
   for (const poison of [(m: ChartModel) => m.panBy(NaN), (m: ChartModel) => m.zoomAt(100, NaN), (m: ChartModel) => m.setViewport({ spacing: NaN, right: NaN }), (m: ChartModel) => m.panBy(Infinity)]) {
     const m = mount();
     poison(m);
@@ -68,14 +68,14 @@ test('R2 viewport: NaN / Infinity passed to panBy, zoomAt or setViewport is igno
   }
 });
 
-test('R2b size: setSize(NaN, NaN) keeps the previous size', { todo: 'Math.floor(NaN) is stored as the width; chart.resize(NaN, NaN) reaches it' }, () => {
+test('R2b size: setSize(NaN, NaN) keeps the previous size', () => {
   const m = mount();
   m.setSize(NaN, NaN, NaN);
   assert.ok(Number.isFinite(m.width) && Number.isFinite(m.height));
 });
 
 // [major] R3 — README: "update, pushTick … never throw on bad input".
-test('R3 bad input: null instead of a tick / bar list is ignored, not thrown', { todo: 'applyTick(null), setData(null), mergeBars(null), addHeat(null) throw TypeError' }, () => {
+test('R3 bad input: null instead of a tick / bar list is ignored, not thrown', () => {
   const m = mount(10);
   assert.equal(m.applyBar(null as never), 'ignored'); // this one already works
   assert.doesNotThrow(() => assert.equal(m.applyTick(null as never), 'ignored'));
@@ -85,7 +85,7 @@ test('R3 bad input: null instead of a tick / bar list is ignored, not thrown', {
 });
 
 // [major] R4 — "no layout jumps": when the store is full, every new bar drops the oldest one and all indexes shift.
-test('R4 maxBars: trimming old bars while the user reads history does not move the picture', { todo: 'mutate() re-anchors only when store.size changed; after a trim the size is the same' }, () => {
+test('R4 maxBars: trimming old bars while the user reads history does not move the picture', () => {
   const m = mount(200, { maxBars: 200 });
   m.panBy(600);
   const edge = () => m.store.time(Math.max(0, Math.min(m.store.size - 1, Math.round(m.getViewport().right))));
@@ -96,7 +96,7 @@ test('R4 maxBars: trimming old bars while the user reads history does not move t
 });
 
 // [minor] R5 — a typo in the timeframe silently disables live updates.
-test('R5 timeframe: an unknown timeframe is rejected or falls back, instead of making every tick "ignored"', { todo: 'TIMEFRAMES[tf] is undefined → barSeconds undefined → applyTick returns ignored forever' }, () => {
+test('R5 timeframe: an unknown timeframe is rejected or falls back, instead of making every tick "ignored"', () => {
   const m = new ChartModel({ timeframe: '1H' as never });
   m.setSize(900, 450, 1);
   m.setData(minuteBars(20));
@@ -105,7 +105,7 @@ test('R5 timeframe: an unknown timeframe is rejected or falls back, instead of m
 });
 
 // [minor] R6 — measurements are anchored to time AND price, so they do not survive a symbol change.
-test('R6 measurements: replacing the series with another instrument drops measurements that no longer fit', { todo: 'setData() keeps measurements; a 100-priced box is drawn (off-scale) on a 2500-priced chart and still counted' }, () => {
+test('R6 measurements: replacing the series with another instrument drops measurements that no longer fit', () => {
   const m = mount(300);
   m.beginMeasure(200, 100);
   m.moveMeasure(500, 300);
@@ -115,7 +115,7 @@ test('R6 measurements: replacing the series with another instrument drops measur
 });
 
 // [minor] R7 — bars whose times are not aligned to the timeframe are stored as-is; a tick then opens a second bar.
-test('R7 alignment: history with unaligned open times and ticks end up in the same bars', { todo: 'setAll() does not snap times to the timeframe grid; applyTick() does' }, () => {
+test('R7 alignment: history with unaligned open times and ticks end up in the same bars', () => {
   const m = new ChartModel({ timeframe: '5m' });
   m.setSize(900, 450, 1);
   m.setData(Array.from({ length: 10 }, (_, i) => ({ time: T0 + i * 300 + 17, open: 1, high: 2, low: 0.5, close: 1.5 })));

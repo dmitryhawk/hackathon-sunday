@@ -62,12 +62,28 @@ export class Replay {
 
   /** True when there is nothing left to reveal (replay caught up with the source). */
   get done(): boolean {
-    return this.fineIndex >= this.fine.length && this.source.lowerBound(this.alignedCursor()) >= this.source.size;
+    return !this.fineUsable() && this.source.lowerBound(this.alignedCursor()) >= this.source.size;
+  }
+
+  /**
+   * Is the next fine bar part of the candle being revealed right now?
+   * Fine data may start later than the replay (a vendor returns only its most recent N minutes) or have
+   * holes. A fine bar that belongs to a LATER candle must not be used yet: applying it would show the
+   * future and skip every candle in between. Until the cursor reaches it we step by whole bars.
+   */
+  private fineUsable(): boolean {
+    // Drop fine bars the cursor has already passed (e.g. after whole-bar steps).
+    while (this.fineIndex < this.fine.length && this.fine[this.fineIndex].time + this.fineSeconds <= this.cursor) {
+      this.fineIndex++;
+    }
+    if (this.fineIndex >= this.fine.length) return false;
+    const target = Math.floor(this.fine[this.fineIndex].time / this.step) * this.step;
+    return target <= this.alignedCursor();
   }
 
   /** Reveal the next unit (one fine bar, or one whole bar). Returns false when nothing is left. */
   advance(): boolean {
-    if (this.fineIndex < this.fine.length) {
+    if (this.fineUsable()) {
       const f = this.fine[this.fineIndex++];
       const target = Math.floor(f.time / this.step) * this.step;
       const i = this.out.indexOf(target);
