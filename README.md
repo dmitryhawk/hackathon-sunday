@@ -54,10 +54,10 @@ npm start                     # → http://localhost:8080
 
 | URL | What |
 |---|---|
-| `/` | demo: live BTC/USD and ETH/USD, timeframes, replay, profile, liquidation events, export |
+| `/` | demo: live BTC/USD and ETH/USD, timeframes, replay, comparison, measurements, profile, liquidation events, export |
 | `/harness.html` | chaos harness: break the stream with sliders, disconnect / reconnect, create / destroy ×50 |
 | `/examples/vanilla.html` | one `<script>` tag, no build step, no data server |
-| `/examples/embedded.html` | three charts in different containers plus one inside an `<iframe>` |
+| `/examples/embedded.html` | a long scrolling page: three charts with `pageScroll: true` in different containers plus one inside an `<iframe>` |
 
 ```bash
 npm run typecheck   # core without DOM, then library + demo, then server + tests
@@ -66,6 +66,21 @@ npm run dev         # demo with rebuild on change, http://localhost:5173 (add ?a
 npm run snapshot    # docs/snapshot.svg, rendered headlessly
 npm run bench       # core micro-benchmarks (store with 1M bars, scene building)
 ```
+
+## Feature tour
+
+One line per feature: what it is and which pain it removes. The reasoning, limits and rejected alternatives are in [DECISIONS.md](DECISIONS.md).
+
+| Feature | What it does | The pain it removes |
+|---|---|---|
+| **Replay with no look-ahead** (`chart.replay`) | Re-plays history step by step; on higher timeframes the candle in progress forms minute by minute from real 1m bars. | Practising a read of the market is worthless if the future is on screen. Elsewhere replay is paid and reveals whole higher-timeframe bars at once. |
+| **Comparison with an explicit anchor** (`setCompare`) | Other instruments as lines rebased onto the main price scale at one bar the user picks and can drag. | When the 0% point is the left edge of the screen, every scroll silently changes all the numbers. Here pan and zoom never do. |
+| **Pinned measurements** (`setMeasureMode`, Shift+drag) | Δ price, Δ %, bars and time between two points, anchored to time and price; several coexist; one ending on the newest bar follows the live price. | A single-use ruler is erased by the next click, so two moves cannot be compared side by side. |
+| **Time-at-price profile** (`setProfile`) | Where price spent the most time in the visible range: point of control and 70% value area. | Profile tools are usually paid. Named honestly: time at price, not volume — the feed has no volume. |
+| **Heat layer** (`setHeat` / `addHeat`) | Any `(time, price, value, side)` points binned on the candles' own scales. The demo feeds it real liquidation events and names the source. | "Bring your own data" without an indicator scripting language. |
+| **Export and `describe()`** | Bars with derived columns as CSV/JSON for the visible range or everything; a compact JSON summary for an AI assistant or a log. | "Let me choose what to dump and analyse it in Excel / with AI" normally needs a paid plan or a hand-written indicator. |
+| **Honest data states** | Missing intervals are marked with a count; bars built from ticks are flagged "unconfirmed" until history confirms them; the demo shows feed state, the reason and the age of the last tick. | A chart that silently closes holes or hides a stale feed leads to wrong conclusions. |
+| **Manual price scale** | Drag or wheel on the price axis; AUTO badge to go back. Auto-fit is the default. | Auto-scale that cannot be overridden hides context; a manual scale that cannot be reset hides the current price. |
 
 ## Integration in 20 lines
 
@@ -103,7 +118,7 @@ The chart follows its container through a `ResizeObserver`; there is nothing to 
 
 ## API
 
-`createChart(container, options?) → Chart`. Options: `timeframe`, `title`, `theme`, `timezoneOffsetMinutes`, `pricePrecision`, `barSpacing`, `rightMarginBars`, `maxBars`, `sessionGapSeconds`, `fontFamily`, `autoResize`.
+`createChart(container, options?) → Chart`. Options: `timeframe`, `title`, `theme`, `timezoneOffsetMinutes`, `pricePrecision`, `barSpacing`, `rightMarginBars`, `maxBars`, `sessionGapSeconds`, `fontFamily`, `autoResize`, `pageScroll`.
 
 | Method | What it does |
 |---|---|
@@ -136,7 +151,11 @@ The chart follows its container through a `ResizeObserver`; there is nothing to 
 | `replay` | `{ time, playing, speed, done } \| null` | replay starts, advances, pauses or stops |
 | `measure` | `Measurement[]` | a measurement is pinned, removed or all are cleared |
 
-Input: drag to pan, wheel or pinch to zoom around the pointer, double-click to reset, drag or wheel on the price axis to stretch the price scale by hand (an AUTO badge, or a double-click on the axis, returns to auto-fit), arrow keys / `+` / `-` / `Home` when focused; on touch a tap pins the crosshair. The chart takes the wheel and all touch gestures over its own area (`touch-action: none`), so a page does not scroll while the pointer is on it.
+Input: drag to pan, wheel or pinch to zoom around the pointer, double-click to reset, arrow keys / `+` / `-` / `Home` when focused; on touch a tap pins the crosshair. Drag or wheel on the price axis to stretch the price scale by hand; an AUTO badge (or a double-click on the axis) returns to auto-fit.
+
+**Embedding in a scrolling page.** By default the chart owns every gesture over its area (`touch-action: none`, the wheel zooms) — right for a full-screen view. With `pageScroll: true` a plain wheel and a vertical swipe scroll the page, and the chart keeps horizontal drag, pinch and Ctrl/⌘ + wheel; see `examples/embedded.html`.
+
+**Accessibility.** The chart is a focusable `role="application"` with a visible keyboard focus ring and an `aria-label` kept up to date from `describe()`.
 
 Without a browser: `renderSceneToSVG(model.buildMainScene())` turns the same scene into an SVG string (`scripts/snapshot.mjs` is the complete example).
 
@@ -236,6 +255,6 @@ src/feed/      types (contract), proxy, mock, chaos, random
 server/        index (HTTP + WS relay), twelvedata (vendor adapter), liquidations (OKX)
 demo/          index.html + main.ts, harness.html + harness.ts
 examples/      vanilla.html, embedded.html
-tests/         core/, feed/, host/, render/ — 149 tests, node --test (3 of them are `todo`: open findings of our own review, each with the expected behaviour written down)
+tests/         core/, feed/, host/, render/ — 160 tests, node --test (1 marked `todo`: an open finding of our own review, with the expected behaviour written down)
 docs/          twelvedata-api.md, liquidations.md   (in Russian: working notes of what was verified live)
 ```

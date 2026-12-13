@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Pulse Chart — several charts, different containers, an iframe</title>
+  <title>Pulse Chart — embedded in a long page: several charts, different containers, an iframe</title>
   <style>
     html, body { margin: 0; background: #0e1116; color: #c9d1d9; font: 13px/1.5 system-ui, sans-serif; }
     main { max-width: 1100px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; grid-template-columns: 2fr 1fr; }
@@ -15,15 +15,41 @@
     #b { height: 200px; }
     #c { height: 200px; resize: both; overflow: hidden; min-width: 160px; min-height: 120px; max-width: 100%; }
     iframe { display: block; width: 100%; height: 260px; border: 0; }
+    .prose { grid-column: 1 / -1; max-width: 70ch; color: #9aa4af; }
+    .prose h1 { color: #f0f6fc; font-size: 20px; margin: 8px 0; }
+    .prose h2 { color: #c9d1d9; font-size: 15px; margin: 18px 0 6px; }
+    .prose p { margin: 0 0 10px; }
+    kbd { border: 1px solid #2a313c; border-radius: 4px; padding: 0 5px; background: #161b22; color: #c9d1d9; font: inherit; }
     @media (max-width: 720px) { main { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
   <main>
+    <div class="prose">
+      <h1>A chart inside an article</h1>
+      <p>This page is deliberately longer than the screen. Every chart on it is created with <code>pageScroll: true</code>: a plain mouse wheel
+        or a vertical swipe that starts on a chart scrolls <em>the page</em>, so a reader never gets stuck on a chart half-way down an article.</p>
+      <p>The chart keeps the gestures that cannot be confused with scrolling: drag sideways to pan, pinch or <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + wheel to zoom,
+        double-click to reset. Without the option (the default) the chart owns every gesture, which is right for a full-screen terminal view.</p>
+    </div>
     <figure class="wide"><figcaption>Chart A — dark theme, 1m, follows its container</figcaption><div class="box" id="a"></div></figure>
     <figure><figcaption>Chart B — light theme, 5m, independent state</figcaption><div class="box" id="b"></div></figure>
     <figure><figcaption>Chart C — drag the corner: the container resizes, the chart follows</figcaption><div class="box" id="c"></div></figure>
+    <div class="prose">
+      <h2>Independent instances</h2>
+      <p>Charts A, B and C are three separate <code>createChart()</code> calls. Each owns its data, viewport, theme and listeners; nothing is shared
+        through globals, so destroying one leaves the others untouched. Chart C sits in a container with <code>resize: both</code> — drag its corner and
+        the chart follows through a <code>ResizeObserver</code>, with no call from the page.</p>
+      <h2>Another document</h2>
+      <p>Chart D below lives in an <code>&lt;iframe&gt;</code>: a different document with its own copy of the library. It is the plain
+        <code>vanilla.html</code> example, which uses the default mode — inside the frame the wheel zooms the chart.</p>
+    </div>
     <figure class="wide"><figcaption>Chart D — inside an &lt;iframe&gt; (vanilla.html), its own document and its own copy of the library</figcaption><iframe src="vanilla.html?embed" title="Pulse Chart in an iframe"></iframe></figure>
+    <div class="prose">
+      <h2>Cleaning up</h2>
+      <p>When the page is hidden the script stops its timer and calls <code>destroy()</code> on every chart: listeners, the resize observer, pending
+        frames and canvases are released. Scroll back up with the wheel over any chart to check that the page, not the chart, takes the scroll.</p>
+    </div>
   </main>
 
   <script src="../dist/pulse-chart.iife.js"></script>
@@ -41,9 +67,9 @@
     }
 
     var specs = [
-      { id: 'a', options: { timeframe: '1m', title: 'A · 1m' }, step: 60, start: 48000 },
-      { id: 'b', options: { timeframe: '5m', title: 'B · 5m', theme: PulseChart.LIGHT_THEME }, step: 300, start: 2600 },
-      { id: 'c', options: { timeframe: '1m', title: 'C · resizable' }, step: 60, start: 1.08 }
+      { id: 'a', options: { timeframe: '1m', title: 'A · 1m', pageScroll: true }, step: 60, start: 48000 },
+      { id: 'b', options: { timeframe: '5m', title: 'B · 5m', theme: PulseChart.LIGHT_THEME, pageScroll: true }, step: 300, start: 2600 },
+      { id: 'c', options: { timeframe: '1m', title: 'C · resizable', pageScroll: true }, step: 60, start: 1.08 }
     ];
     var charts = specs.map(function (spec) {
       var chart = PulseChart.createChart(document.getElementById(spec.id), spec.options);
