@@ -8,8 +8,11 @@
     :root { color-scheme: dark; }
     html, body { margin: 0; height: 100%; background: #0e1116; color: #c9d1d9; font: 13px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
     body { display: flex; flex-direction: column; }
-    .bar { position: relative; display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-bottom: 1px solid #1b212b; flex-wrap: wrap; }
-    .bar .spacer { flex: 1; }
+    /* Toolbar: tools wrap on the left; full-screen + status are pinned to the top-right at every width. */
+    .bar { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 6px 10px; padding: 8px 10px; border-bottom: 1px solid #1b212b; }
+    .bar-main { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+    .bar-end { display: flex; align-items: center; gap: 6px; }
+    #status-text { max-width: 34vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     button { font: inherit; color: inherit; background: #161b22; border: 1px solid #2a313c; border-radius: 8px; padding: 6px 10px; cursor: pointer; white-space: nowrap; transition: border-color .12s, background .12s; }
     button:hover { border-color: #3d4654; }
     button:focus-visible { outline: 2px solid #58a6ff; outline-offset: 1px; }
@@ -45,7 +48,7 @@
     /* Full screen. Where the browser has no Fullscreen API (iPhone Safari) the fallback is a compact
        toolbar: symbol, this button and the status stay, the rest folds away. */
     #fs { width: 32px; height: 32px; padding: 0; display: inline-grid; place-items: center; flex: 0 0 auto; }
-    body.compact .bar > *:not(#symbol):not(#fs):not(#status) { display: none; }
+    body.compact .bar-main > *:not(#symbol) { display: none; }
     body.compact .popover { display: none !important; }
 
     /* Replay transport: floats over the chart, bottom centre. */
@@ -76,13 +79,15 @@
     button.toggle[aria-pressed="true"] { background: #d29922; border-color: #d29922; color: #0e1116; font-weight: 600; }
     /* Phone: symbol + status on the first row, timeframes stretched on the second, tools below. */
     @media (max-width: 640px) {
-      .bar .spacer { display: none; }
-      .bar #fs { order: 1; margin-left: auto; flex: 0 0 auto; }
-      .bar #status { order: 1; }
+      /* Phone: row 1 = symbol + (full screen, status); row 2 = timeframes, full width; then the tools. */
+      .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+      .bar-main { display: contents; }
+      .bar-end { order: 1; margin-left: auto; }
       .bar #symbol { order: 0; }
       .bar #timeframes { order: 2; flex: 1 0 100%; }
       .bar #timeframes button { flex: 1; min-width: 0; padding: 6px 0; }
-      .bar > button { order: 3; flex: 1 1 auto; }
+      .bar-main > button { order: 3; flex: 1 1 auto; }
+      #status-text { max-width: 40vw; }
       .transport .segmented button { min-width: 28px; padding: 5px 6px; }
     }
     @media (max-width: 560px) { .transport { bottom: 40px; gap: 4px; } .transport .clock { display: none; } }
@@ -95,6 +100,7 @@
 </head>
 <body>
   <div class="bar">
+   <div class="bar-main">
     <div class="dropdown" id="symbol" data-open="false">
       <button type="button" id="symbol-button" aria-haspopup="listbox" aria-expanded="false">
         <span id="symbol-label">BTC/USD</span>
@@ -103,7 +109,6 @@
       <ul class="menu" id="symbol-menu" role="listbox" aria-label="Symbol"></ul>
     </div>
     <span class="segmented" id="timeframes" role="group" aria-label="Timeframe"></span>
-    <span class="spacer"></span>
     <button id="compare" class="toggle" aria-pressed="false" aria-haspopup="dialog" aria-expanded="false" title="Overlay other instruments as % change from one anchor point you choose">Compare</button>
     <button id="measure" class="toggle" aria-pressed="false" title="Drag to measure. Measurements stay pinned through pan, zoom and timeframe changes. Double-click a measurement to remove it. Shift+drag measures at any time.">Measure</button>
     <button id="measure-clear" class="ghost-x" title="Remove all measurements" hidden>Clear</button>
@@ -112,8 +117,11 @@
     <button id="replay" class="toggle" aria-pressed="false" title="Replay history bar by bar, without seeing the future">Replay</button>
     <button id="export" aria-haspopup="dialog" aria-expanded="false" title="Export what you see as CSV / JSON, or a summary for an AI assistant">Export</button>
     <button id="live" title="Jump to the newest bar">Live ⟶</button>
+   </div>
+   <div class="bar-end">
     <button id="fs" title="Full screen (F)" aria-label="Full screen" aria-pressed="false"></button>
     <span class="status" id="status" data-state="connecting"><span class="dot"></span><span id="status-text">connecting</span></span>
+   </div>
   </div>
   <div id="stage">
     <div id="chart"></div>
