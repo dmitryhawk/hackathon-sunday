@@ -3,6 +3,16 @@
 A real-time price charting library (candles, line or area) written from scratch for the Twelve Data hackathon.
 No charting library, no framework: a DOM-free core, a Canvas renderer, a thin browser host.
 
+## Live demo
+
+**<https://twelve-data-hackathon.devgate.run>** — live BTC/USD, ETH/USD, BNB/USD and XRP/USD from Twelve Data. The test harness with fault injection is at [`/harness.html`](https://twelve-data-hackathon.devgate.run/harness.html).
+
+<img src="docs/demo-qr.png" alt="QR code: https://twelve-data-hackathon.devgate.run" width="180">
+
+Scan to open it on a phone: one-finger pan, pinch zoom, tap to pin the crosshair.
+
+The demo is served from a laptop through a tunnel, so it is only up while that machine is. If it does not answer, `docker compose up --build` (below) gives the same page on `http://localhost:8080` in under a minute — with synthetic data if no API key is set.
+
 ![Chart rendered in Node without a browser](docs/snapshot.svg)
 
 *This image was produced by `npm run snapshot`: the DOM-free core builds a scene and a second, string-only renderer ([`src/render/svg-renderer.ts`](src/render/svg-renderer.ts)) turns it into SVG — no browser, no canvas. Data is synthetic.*
