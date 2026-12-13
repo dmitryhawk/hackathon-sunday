@@ -9,6 +9,7 @@
  */
 import type { Bar, Tick } from '../core/types.ts';
 import type { Feed, FeedHandlers, FeedStatus, HistoryRequest } from './types.ts';
+import type { LiquidationEvent, LiquidationSource } from './proxy.ts';
 import { createRng } from './random.ts';
 
 export interface ChaosOptions {
@@ -63,12 +64,20 @@ interface Sub {
   innerStatus?: FeedStatus;
 }
 
+/**
+ * Wrap a feed. Optional capabilities of the wrapped feed are kept: when it is also a `LiquidationSource`
+ * (the mock and the proxy feeds are), so is the result — events pass through untouched, but obey
+ * disconnect()/reconnect() like everything else that comes over the same connection.
+ */
+export function withChaos<F extends Feed & LiquidationSource>(feed: F, initial?: Partial<ChaosOptions>): ChaosFeed & LiquidationSource;
+export function withChaos(feed: Feed, initial?: Partial<ChaosOptions>): ChaosFeed;
 export function withChaos(feed: Feed, initial: Partial<ChaosOptions> = {}): ChaosFeed {
   let opts: ChaosOptions = { ...DEFAULTS, ...initial };
   let rng = createRng(opts.seed);
   let connected = true;
   let destroyed = false;
   const subs = new Set<Sub>();
+  const liqStops = new Set<() => void>();
   const zero = (): ChaosStats => ({ delivered: 0, duplicated: 0, reordered: 0, dropped: 0, late: 0, missedWhileDisconnected: 0, historyBarsRemoved: 0 });
   let counters = zero();
 
@@ -147,7 +156,31 @@ export function withChaos(feed: Feed, initial: Partial<ChaosOptions> = {}): Chao
     return [...bars.slice(0, start), ...bars.slice(end)];
   }
 
+  const inner = feed as Feed & Partial<LiquidationSource>;
+  const liquidationSource: Partial<LiquidationSource> =
+    typeof inner.liquidations === 'function' && typeof inner.onLiquidation === 'function'
+      ? {
+          async liquidations(symbol: string, from?: number) {
+            if (!connected) throw new Error('chaos: disconnected');
+            return inner.liquidations!(symbol, from);
+          },
+          onLiquidation(symbol: string, handler: (e: LiquidationEvent) => void) {
+            if (destroyed) return () => {};
+            const stopInner = inner.onLiquidation!(symbol, (e) => {
+              if (!destroyed && connected && liqStops.has(stop)) handler(e); // events during a disconnect are lost, like ticks
+            });
+            const stop = (): void => {
+              if (!liqStops.delete(stop)) return;
+              stopInner();
+            };
+            liqStops.add(stop);
+            return stop;
+          },
+        }
+      : {};
+
   return {
+    ...liquidationSource,
     history,
     subscribe,
     destroy() {
@@ -155,6 +188,7 @@ export function withChaos(feed: Feed, initial: Partial<ChaosOptions> = {}): Chao
       destroyed = true;
       for (const sub of subs) sub.stop();
       subs.clear();
+      for (const stop of [...liqStops]) stop();
       feed.destroy();
     },
     set(next) {

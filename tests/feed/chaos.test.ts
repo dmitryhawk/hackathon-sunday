@@ -153,3 +153,48 @@ test('unsubscribe and destroy: handlers are never called again, the inner feed i
   assert.equal(r.mock.pump(), 0); // inner feed was destroyed too
   assert.equal(r.clean.length, 120); // 50 + 50 + 20 ticks before destroy, none after
 });
+
+test('liquidation events of the wrapped feed pass through and obey disconnect / destroy', async () => {
+  const clock = { ms: T0 * 1000 };
+  const mock = createMockFeed({ seed: 4, now: () => clock.ms, autoStart: false });
+  const chaos = withChaos(mock, { dropRate: 1 }); // tick chaos must not touch liquidation events
+  const live: number[] = [];
+  const stop = chaos.onLiquidation('BTC/USD', (e) => live.push(e.time));
+  const run = (seconds: number) => { for (let i = 0; i < seconds; i++) { clock.ms += 1000; mock.pump(); } };
+
+  run(3 * 3600);
+  const past = await chaos.liquidations('BTC/USD', T0);
+  assert.equal(past.source, 'mock');
+  assert.ok(live.length > 3);
+  assert.deepEqual(live, past.events.map((e) => e.time), 'live events equal history, none dropped or duplicated');
+
+  chaos.disconnect();
+  await assert.rejects(chaos.liquidations('BTC/USD', T0), /disconnected/);
+  const seen = live.length;
+  run(3 * 3600);
+  assert.equal(live.length, seen, 'events during a disconnect are lost, like ticks');
+  chaos.reconnect();
+  const missed = (await chaos.liquidations('BTC/USD', T0)).events.length - seen;
+  assert.ok(missed > 0, 'the hole can be closed from history after reconnecting');
+  run(3 * 3600);
+  assert.ok(live.length > seen);
+
+  const before = live.length;
+  stop();
+  stop();
+  run(3 * 3600);
+  assert.equal(live.length, before);
+  chaos.onLiquidation('BTC/USD', (e) => live.push(e.time));
+  chaos.destroy();
+  run(3 * 3600);
+  assert.equal(live.length, before, 'silent after destroy');
+  assert.equal(typeof chaos.onLiquidation('BTC/USD', () => assert.fail('destroyed')), 'function');
+});
+
+test('a feed without liquidation events stays a plain Feed when wrapped', () => {
+  const plain = { history: async () => [], subscribe: () => () => {}, destroy() {} };
+  const chaos = withChaos(plain);
+  assert.equal('liquidations' in chaos, false);
+  assert.equal('onLiquidation' in chaos, false);
+  chaos.destroy();
+});

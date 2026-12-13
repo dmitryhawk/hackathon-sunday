@@ -13,6 +13,9 @@ import { withChaos } from '../src/feed/chaos.ts';
 import type { ChaosFeed, ChaosOptions } from '../src/feed/chaos.ts';
 import { createMockFeed } from '../src/feed/mock.ts';
 import { createProxyFeed } from '../src/feed/proxy.ts';
+import type { LiquidationEvent, LiquidationSource } from '../src/feed/proxy.ts';
+
+type HarnessFeed = ChaosFeed & LiquidationSource;
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const params = new URLSearchParams(location.search);
@@ -24,8 +27,11 @@ type SliderKey = (typeof SLIDERS)[number];
 let source: 'mock' | 'proxy' = params.get('source') === 'proxy' ? 'proxy' : 'mock';
 let timeframe: Timeframe = '1m';
 let chart: Chart | null = null;
-let feed: ChaosFeed | null = null;
+let feed: HarnessFeed | null = null;
 let unsubscribe = (): void => {};
+let unsubscribeLiq = (): void => {};
+let liqOn = false;
+let liqSeen = 0;
 let generation = 0; // async results from a previous chart/feed are ignored
 let busy = false;
 const handled: Record<UpdateResult, number> = { appended: 0, updated: 0, inserted: 0, ignored: 0 };
@@ -91,6 +97,7 @@ function renderStats(): void {
     ['Late', s?.late ?? '—'],
     ['Lost while disconnected', s?.missedWhileDisconnected ?? '—'],
     ['Bars cut from history', s?.historyBarsRemoved ?? '—'],
+    ['Liquidation events shown', liqOn ? liqSeen : 'off'],
   ]);
   const store = chart?.model.store;
   const gaps = store && store.size > 1 ? findGaps(store, TIMEFRAMES[timeframe]) : [];
@@ -116,7 +123,7 @@ function renderStats(): void {
 
 // ---- chart + feed lifecycle ---------------------------------------------------------------------------
 
-function makeFeed(): ChaosFeed {
+function makeFeed(): HarnessFeed {
   const api = params.get('api');
   const inner = source === 'mock' ? createMockFeed({ seed: 7 }) : createProxyFeed(api ? { baseUrl: api } : {});
   return withChaos(inner, chaosOptions());
@@ -138,6 +145,8 @@ function destroy(): void {
   generation++;
   unsubscribe();
   unsubscribe = () => {};
+  unsubscribeLiq();
+  unsubscribeLiq = () => {};
   feed?.destroy();
   feed = null;
   chart?.destroy();
@@ -174,9 +183,38 @@ async function load(): Promise<void> {
       if (status.state === 'live' && wasDown) {
         wasDown = false;
         void backfill(gen);
+        void loadLiquidations(); // the heat layer has the same hole as the candles
       }
     },
   });
+  void loadLiquidations();
+}
+
+/** Liquidation events of the same (chaos-wrapped) feed on the chart's heat layer; the source is always named. */
+async function loadLiquidations(): Promise<void> {
+  const gen = generation;
+  const f = feed;
+  const c = chart;
+  unsubscribeLiq();
+  unsubscribeLiq = () => {};
+  if (!f || !c) return;
+  c.setHeat(null);
+  liqSeen = 0;
+  if (!liqOn) return;
+  const toHeat = (e: LiquidationEvent) => ({ time: e.time, price: e.price, value: e.size, side: e.side === 'long' ? ('down' as const) : ('up' as const) });
+  try {
+    const { source: origin, events } = await f.liquidations(SYMBOL);
+    if (gen !== generation || !liqOn) return;
+    liqSeen = events.length;
+    c.setHeat(events.map(toHeat), { label: 'Liquidations · ' + origin, unit: SYMBOL.split('/')[0] });
+    unsubscribeLiq = f.onLiquidation(SYMBOL, (e) => {
+      if (gen !== generation) return;
+      liqSeen++;
+      c.addHeat([toHeat(e)]);
+    });
+  } catch (err) {
+    if (gen === generation) toast('Liquidations failed: ' + (err as Error).message, 'error');
+  }
 }
 
 /** After a reconnect the stream does not replay what was missed: fetch the tail and merge it. */
@@ -257,6 +295,11 @@ on('recreate', 'click', () => void recreate50());
 on('disconnect', 'click', () => { feed?.disconnect(); renderStats(); });
 on('reconnect', 'click', () => { feed?.reconnect(); renderStats(); });
 on('reload', 'click', () => void load());
+on('liq', 'click', () => {
+  liqOn = !liqOn;
+  $('liq').setAttribute('aria-pressed', String(liqOn));
+  void loadLiquidations();
+});
 on('calm', 'click', () => {
   for (const key of SLIDERS) $<HTMLInputElement>(key).value = '0';
   feed?.set(chaosOptions());

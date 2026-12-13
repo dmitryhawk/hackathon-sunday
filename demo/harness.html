@@ -25,6 +25,7 @@
     button:disabled { opacity: .45; cursor: default; }
     button.danger { border-color: #5a2a2a; color: #ff8f8a; }
     button.primary { border-color: #1f4a7a; color: #9ecbff; }
+    .row button[aria-pressed="true"] { background: #2a313c; border-color: #58a6ff; color: #f0f6fc; }
     .row { display: flex; gap: 8px; flex-wrap: wrap; }
     .row button { flex: 1; white-space: nowrap; }
     .segmented { display: inline-flex; padding: 3px; gap: 2px; background: #161b22; border: 1px solid var(--edge); border-radius: 10px; }
@@ -96,6 +97,13 @@
       <div class="row">
         <button type="button" id="reload" title="Fetch history again (applies the hole)">Reload history</button>
         <button type="button" id="calm">Calm down</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Layers</h2>
+      <div class="row">
+        <button type="button" id="liq" aria-pressed="false" title="Liquidation events of the same feed on the heat layer (synthetic in Mock, OKX in Server)">Liquidations</button>
       </div>
     </section>
 
