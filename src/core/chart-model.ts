@@ -1444,6 +1444,13 @@ export class ChartModel {
     this.invalidate();
   }
 
+  /** Give a running replay finer bars for candle formation (see Replay.setFineBars). No-op when not replaying. */
+  setReplayFineBars(bars: readonly Bar[], fineSeconds = 60): void {
+    if (!this.replay) return;
+    this.replay.setFineBars(bars, fineSeconds);
+    this.overlayDirty = true;
+  }
+
   /** Reveal `count` more units. Returns false when the replay has caught up with the present. */
   stepReplay(count = 1): boolean {
     const replay = this.replay;
@@ -2089,7 +2096,7 @@ export class ChartModel {
     if (this.replay) {
       // On a narrow chart the badge would sit on top of the legend: shorten it and drop it one row.
       const narrow = plotWidth <= 420;
-      b.text(narrow ? 'REPLAY ' + formatClock(this.replay.time, this.tzOffset) : 'REPLAY  ' + formatFull(this.replay.time, this.tzOffset, true), plotWidth - 10, narrow ? 32 : 14, '#0e1116', {
+      b.text(narrow ? 'REPLAY ' + formatClock(this.replay.time, this.tzOffset) : 'REPLAY  ' + formatFull(this.replay.time, this.tzOffset, true), plotWidth - 12, narrow ? 32 : 14, '#0e1116', {
         align: 'right',
         bold: true,
         background: th.warning,

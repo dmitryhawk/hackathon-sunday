@@ -604,39 +604,51 @@ function setPicking(on: boolean): void {
   replayButton.setAttribute('aria-pressed', String(on || chart.replay.getState() !== null));
 }
 
-let preparingReplay = false;
+/**
+ * Finer bars for honest candle formation, chosen per timeframe. Measured: 5000 one-minute bars are
+ * 410 kB and take ~1.3 s from the vendor — and on a daily chart they cover three candles. A coarser
+ * detail level is both faster to fetch and covers far more of the replay.
+ */
+const REPLAY_DETAIL: Partial<Record<Timeframe, { timeframe: Timeframe; bars: number }>> = {
+  '5m': { timeframe: '1m', bars: 1500 }, // 25 hours of formation
+  '15m': { timeframe: '1m', bars: 2000 }, // 33 hours
+  '30m': { timeframe: '5m', bars: 1500 }, // 5 days
+  '1h': { timeframe: '5m', bars: 2000 }, // 7 days
+  '4h': { timeframe: '15m', bars: 2000 }, // 3 weeks
+  '1d': { timeframe: '1h', bars: 2000 }, // 12 weeks
+};
 
-/** Visible "working on it" state between the click on a bar and the replay actually starting. */
+/** Small, non-blocking "detail is on its way" state. The replay itself is already running. */
 function setPreparingReplay(on: boolean): void {
-  preparingReplay = on;
   stage.dataset.preparing = String(on);
-  replayButton.toggleAttribute('disabled', on);
-  replayButton.textContent = on ? 'Starting…' : 'Replay';
 }
 
-async function startReplay(time: number): Promise<void> {
-  if (preparingReplay) return; // a second click while the first is still loading must not start another one
+/**
+ * Start at once, fetch the detail in the background. Until it arrives the replay steps by whole
+ * bars; when it arrives, candles start forming from the finer bars. A click never waits for the network.
+ */
+function startReplay(time: number): void {
   setPicking(false);
+  chart.replay.start(time);
+  const detail = REPLAY_DETAIL[timeframe];
+  if (!detail) return;
   const gen = generation;
-  let fineBars;
-  if (timeframe !== '1m') {
-    setPreparingReplay(true);
-    // 1-minute bars from the chosen moment on: the candle in progress will form minute by minute.
-    try {
-      // `before` matters: without it a vendor returns its LATEST 5000 minutes, not the first ones after `time`.
-      fineBars = await feed.history({ symbol, timeframe: '1m', from: time, before: time + 5000 * 60, limit: 5000 });
-    } catch {
-      toast('Minute data unavailable: replay will step by whole ' + timeframe + ' bars');
-    } finally {
-      setPreparingReplay(false);
-    }
-    if (gen !== generation) return;
-  }
-  chart.replay.start(time, { fineBars });
+  const seconds = TIMEFRAMES[detail.timeframe];
+  setPreparingReplay(true);
+  feed
+    .history({ symbol, timeframe: detail.timeframe, from: time, before: time + detail.bars * seconds, limit: detail.bars })
+    .then((bars) => {
+      // still the same chart and still replaying? (the user may have left or switched meanwhile)
+      if (gen === generation && chart.replay.getState()) chart.replay.setFineBars(bars, seconds);
+    })
+    .catch(() => {
+      if (gen === generation && chart.replay.getState()) toast('Finer data unavailable: replay steps by whole ' + timeframe + ' bars');
+    })
+    .finally(() => setPreparingReplay(false));
 }
 
 chart.on('click', (info) => {
-  if (stage.dataset.picking === 'true') void startReplay(info.time);
+  if (stage.dataset.picking === 'true') startReplay(info.time);
 });
 
 chart.on('replay', (state) => {
@@ -647,7 +659,7 @@ chart.on('replay', (state) => {
   $('rp-play').setAttribute('aria-label', state.playing ? 'Pause' : 'Play');
   const d = new Date(state.time * 1000);
   const pad = (n: number): string => String(n).padStart(2, '0');
-  $('rp-clock').title = state.fine || timeframe === '1m' ? '' : 'No minute data for this stretch: each step reveals one whole ' + timeframe + ' bar';
+  $('rp-clock').title = state.fine || timeframe === '1m' ? '' : 'No finer data for this stretch: each step reveals one whole ' + timeframe + ' bar';
   $('rp-clock').textContent = state.done
     ? 'caught up with live'
     : (state.fine || timeframe === '1m' ? '' : '▮ whole bars · ') +

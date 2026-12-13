@@ -73,6 +73,11 @@ export interface ReplayState {
 export interface ReplayControls {
   /** Hide everything from `time` on. `fineBars` (e.g. 1m bars) let the candle in progress form honestly. */
   start(time: UTCSeconds, options?: ReplayOptions): void;
+  /**
+   * Supply finer bars to a replay that is already running, e.g. fetched in the background so that
+   * starting the replay never waits for the network. `fineSeconds` is the length of one such bar.
+   */
+  setFineBars(bars: readonly Bar[], fineSeconds?: number): void;
   /** Reveal `count` more steps. Returns false at the end. */
   step(count?: number): boolean;
   /** Auto-advance at `stepsPerSecond` (default: the last used speed, initially 2). */
@@ -681,6 +686,12 @@ export function createChart(container: HTMLElement, options: ChartOptions = {}):
       if (destroyed) return;
       pauseReplay();
       model.startReplay(time, opts);
+      requestFrame();
+      emitReplay();
+    },
+    setFineBars(bars, fineSeconds) {
+      if (destroyed || !model.replayInfo()) return;
+      model.setReplayFineBars(bars, fineSeconds);
       requestFrame();
       emitReplay();
     },

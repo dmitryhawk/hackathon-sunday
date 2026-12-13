@@ -28,8 +28,8 @@ export class Replay {
 
   private readonly source: BarStore;
   private readonly step: number;
-  private readonly fine: readonly Bar[];
-  private readonly fineSeconds: number;
+  private fine: readonly Bar[];
+  private fineSeconds: number;
   private fineIndex = 0;
   /** Everything strictly before this time has been revealed. */
   private cursor: UTCSeconds;
@@ -53,6 +53,19 @@ export class Replay {
     // Finer data only helps when it is actually finer than the chart's timeframe.
     this.fine = this.fineSeconds < stepSeconds ? fine : [];
     while (this.fineIndex < this.fine.length && this.fine[this.fineIndex].time < this.cursor) this.fineIndex++;
+  }
+
+  /**
+   * Supply (or replace) the finer bars after the replay has started. This lets a host start the replay
+   * at once and fetch the detail in the background: until it arrives the replay steps by whole bars,
+   * afterwards candles form from the finer bars. Bars already behind the cursor are simply skipped,
+   * so nothing that was revealed changes and nothing ahead of the cursor is shown early.
+   */
+  setFineBars(bars: readonly Bar[], fineSeconds = 60): void {
+    const usable = Array.isArray(bars) && fineSeconds > 0 && fineSeconds < this.step;
+    this.fine = usable ? bars : [];
+    this.fineSeconds = usable ? fineSeconds : this.fineSeconds;
+    this.fineIndex = 0;
   }
 
   /** Current replay time: the moment up to which the market has been revealed. */
